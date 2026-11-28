@@ -21,6 +21,7 @@ common:
     - ca-certificates
     - gnupg
     - lsb-release
+    - locales
   
   # Дополнительные пакеты (опционально)
   extra_packages: []

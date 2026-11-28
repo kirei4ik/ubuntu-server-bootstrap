@@ -22,6 +22,7 @@ common:
     - logrotate
     - rsync
     - ca-certificates
+    - locales
   
   extra_packages: []
   
@@ -342,7 +343,8 @@ security:
         proto: "tcp"
         comment: "SSH доступ"
     rate_limit:
-      enabled: true
+      # Не включать до завершения bootstrap: Ansible открывает много SSH-сессий.
+      enabled: false
       port: "{{ security.ssh.port }}"
       proto: "tcp"
       limit: "6/min"

@@ -16,9 +16,27 @@
         state: present
       when: backup.restic.version == "latest"
 
+    - name: Установить bzip2 для распаковки restic
+      apt:
+        name: bzip2
+        state: present
+      when: backup.restic.version != "latest"
+
+    - name: Определить архитектуру restic
+      set_fact:
+        restic_arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64', 'armv7l': 'armv7', 'armv6l': 'armv6', 'i386': '386', 'ppc64le': 'ppc64le', 's390x': 's390x', 'riscv64': 'riscv64'}.get(ansible_facts.architecture, '') }}"
+      when: backup.restic.version != "latest"
+
+    - name: Проверить поддерживаемую архитектуру restic
+      ansible.builtin.assert:
+        that:
+          - restic_arch | length > 0
+        fail_msg: "Неподдерживаемая архитектура для restic: {{ ansible_facts.architecture }}"
+      when: backup.restic.version != "latest"
+
     - name: Скачать restic бинарник
       get_url:
-        url: "https://github.com/restic/restic/releases/download/v{{ backup.restic.version }}/restic_{{ backup.restic.version }}_linux_amd64.bz2"
+        url: "https://github.com/restic/restic/releases/download/v{{ backup.restic.version }}/restic_{{ backup.restic.version }}_linux_{{ restic_arch }}.bz2"
         dest: "/tmp/restic.bz2"
         mode: '0644'
       when: backup.restic.version != "latest"

@@ -44,6 +44,16 @@
 
 - name: ====== УСТАНОВКА NODE_EXPORTER ======
   block:
+    - name: Определить архитектуру node_exporter
+      set_fact:
+        node_exporter_arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64', 'armv7l': 'armv7', 'armv6l': 'armv6', 'ppc64le': 'ppc64le', 's390x': 's390x', 'riscv64': 'riscv64'}.get(ansible_facts.architecture, '') }}"
+
+    - name: Проверить поддерживаемую архитектуру node_exporter
+      ansible.builtin.assert:
+        that:
+          - node_exporter_arch | length > 0
+        fail_msg: "Неподдерживаемая архитектура для node_exporter: {{ ansible_facts.architecture }}"
+
     - name: Создать пользователя для node_exporter
       user:
         name: "{{ monitoring.node_exporter.user }}"
@@ -66,8 +76,8 @@
 
     - name: Скачать node_exporter
       get_url:
-        url: "https://github.com/prometheus/node_exporter/releases/download/v{{ monitoring.node_exporter.version }}/node_exporter-{{ monitoring.node_exporter.version }}.linux-amd64.tar.gz"
-        dest: "/tmp/node_exporter-{{ monitoring.node_exporter.version }}.linux-amd64.tar.gz"
+        url: "https://github.com/prometheus/node_exporter/releases/download/v{{ monitoring.node_exporter.version }}/node_exporter-{{ monitoring.node_exporter.version }}.linux-{{ node_exporter_arch }}.tar.gz"
+        dest: "/tmp/node_exporter-{{ monitoring.node_exporter.version }}.linux-{{ node_exporter_arch }}.tar.gz"
         mode: '0644'
       register: download_result
       until: download_result is success
@@ -76,14 +86,14 @@
 
     - name: Распаковать node_exporter
       unarchive:
-        src: "/tmp/node_exporter-{{ monitoring.node_exporter.version }}.linux-amd64.tar.gz"
+        src: "/tmp/node_exporter-{{ monitoring.node_exporter.version }}.linux-{{ node_exporter_arch }}.tar.gz"
         dest: "/tmp"
         remote_src: yes
-        creates: "/tmp/node_exporter-{{ monitoring.node_exporter.version }}.linux-amd64/node_exporter"
+        creates: "/tmp/node_exporter-{{ monitoring.node_exporter.version }}.linux-{{ node_exporter_arch }}/node_exporter"
 
     - name: Установить node_exporter
       copy:
-        src: "/tmp/node_exporter-{{ monitoring.node_exporter.version }}.linux-amd64/node_exporter"
+        src: "/tmp/node_exporter-{{ monitoring.node_exporter.version }}.linux-{{ node_exporter_arch }}/node_exporter"
         dest: "{{ monitoring.node_exporter.install_dir }}/node_exporter"
         owner: "{{ monitoring.node_exporter.user }}"
         group: "{{ monitoring.node_exporter.group }}"
@@ -96,8 +106,8 @@
         path: "{{ item }}"
         state: absent
       with_items:
-        - "/tmp/node_exporter-{{ monitoring.node_exporter.version }}.linux-amd64.tar.gz"
-        - "/tmp/node_exporter-{{ monitoring.node_exporter.version }}.linux-amd64"
+        - "/tmp/node_exporter-{{ monitoring.node_exporter.version }}.linux-{{ node_exporter_arch }}.tar.gz"
+        - "/tmp/node_exporter-{{ monitoring.node_exporter.version }}.linux-{{ node_exporter_arch }}"
 
     - name: Создать systemd unit для node_exporter
       template:

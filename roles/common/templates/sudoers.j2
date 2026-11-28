@@ -5,12 +5,7 @@
 Defaults        env_reset
 Defaults        mail_badpass
 Defaults        secure_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin"
-Defaults        badpass_message="Неправильный пароль! Попробуйте еще раз."
 Defaults        passwd_tries=3
-Defaults        logfile="/var/log/sudo.log"
-Defaults        log_input,log_output
-Defaults        iolog_dir="/var/log/sudo-io"
-# Defaults        requiretty
 Defaults        use_pty
 Defaults        timestamp_timeout=15
 
@@ -32,14 +27,12 @@ root    ALL=(ALL:ALL) ALL
 
 # Дополнительные настройки безопасности
 Defaults        lecture=always
-Defaults        lecture_file=/etc/sudoers.lecture
 
 # Отключить использование корневого пароля для sudo
 Defaults        rootpw
 
 # Запретить выполнение опасных команд через sudo
 Cmnd_Alias      DANGEROUS = /bin/su, /usr/bin/su, /bin/bash, /usr/bin/bash
-Defaults!DANGEROUS        !log_output, !log_input
 
 # Разрешить определенные команды без пароля
 Cmnd_Alias      NETWORKING = /sbin/ifconfig, /bin/ip, /sbin/route, /sbin/iptables
@@ -51,15 +44,5 @@ Cmnd_Alias      STORAGE = /bin/mount, /bin/umount, /sbin/mount, /sbin/umount
 # Разрешить команды для обслуживания
 %operators ALL=(ALL) NOPASSWD: NETWORKING, SOFTWARE, SERVICES, PROCESSES, STORAGE
 
-# Логирование всех команд sudo
-Defaults        log_host, log_year, logfile="/var/log/sudo.log"
-
-# Включить отдельные директории для каждого пользователя
-Defaults        iolog_dir=/var/log/sudo-io/%{user}
-
 # Сохранение сессии
 Defaults        timestamp_timeout=15
-Defaults        timestampdir=/var/run/sudo
-
-# Инспекция ввода/вывода
-Defaults        log_input, log_output

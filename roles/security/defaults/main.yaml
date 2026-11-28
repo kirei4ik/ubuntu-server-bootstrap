@@ -70,7 +70,8 @@ security:
     
     # Дополнительные ограничения
     rate_limit:
-      enabled: true
+      # Включать после bootstrap, когда SSH-доступ проверен.
+      enabled: false
       port: "{{ security.ssh.port }}"
       proto: "tcp"
       limit: "6/min"

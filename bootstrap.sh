@@ -54,13 +54,13 @@ run_ansible_with_retry() {
 
   while (( attempt <= max_attempts )); do
     if ANSIBLE_HOST_KEY_CHECKING=True \
-      ANSIBLE_SSH_ARGS="-o UserKnownHostsFile=$KNOWN_HOSTS_FILE -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -o ConnectionAttempts=3 -o ControlMaster=auto -o ControlPersist=60s -o ControlPath=/tmp/ansible-ssh-%h-%p-%r" \
+      ANSIBLE_SSH_ARGS="-o UserKnownHostsFile=$KNOWN_HOSTS_FILE -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -o ConnectionAttempts=3 -o ControlMaster=no -o ControlPath=none" \
       ansible-playbook "$@" 2>&1 | tee "$log_file"; then
       return 0
     fi
 
     if (( attempt == max_attempts )) || \
-      ! grep -Eq 'UNREACHABLE|Failed to connect to the host via ssh|Connection refused|Connection timed out' "$log_file"; then
+      ! grep -Eq 'UNREACHABLE|Failed to connect to the host via ssh|Connection closed by|Connection refused|Connection timed out' "$log_file"; then
       return 1
     fi
 

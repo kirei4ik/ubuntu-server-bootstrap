@@ -159,10 +159,10 @@
         msg: "Некорректный sshd_config: {{ sshd_test.stderr }}"
       when: sshd_test.rc != 0
 
-    - name: Перезапустить SSH
+    - name: Применить SSH-конфигурацию без разрыва текущих соединений
       systemd:
         name: ssh
-        state: restarted
+        state: reloaded
         daemon_reload: yes
       when: security_stage == 'activate' and sshd_test.rc == 0
   tags:
