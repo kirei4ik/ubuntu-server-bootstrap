@@ -70,6 +70,7 @@ common:
         rule: "ALL=(ALL:ALL) NOPASSWD:ALL"
       - user: "root"
         rule: "ALL=(ALL:ALL) ALL"
+    operators_rules: []
 
   authorized_keys_exclusive: false
   

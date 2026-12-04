@@ -28,18 +28,12 @@ root    ALL=(ALL:ALL) ALL
 # Дополнительные настройки безопасности
 Defaults        lecture=always
 
-# Запретить выполнение опасных команд через sudo
-Cmnd_Alias      DANGEROUS = /bin/su, /usr/bin/su, /bin/bash, /usr/bin/bash
-
-# Разрешить определенные команды без пароля
-Cmnd_Alias      NETWORKING = /sbin/ifconfig, /bin/ip, /sbin/route, /sbin/iptables
-Cmnd_Alias      SOFTWARE = /usr/bin/apt-get, /usr/bin/apt, /usr/bin/dpkg
-Cmnd_Alias      SERVICES = /bin/systemctl, /usr/bin/systemctl, /usr/sbin/service
-Cmnd_Alias      PROCESSES = /bin/nice, /bin/kill, /usr/bin/kill, /usr/bin/killall
-Cmnd_Alias      STORAGE = /bin/mount, /bin/umount, /sbin/mount, /sbin/umount
-
-# Разрешить команды для обслуживания
-%operators ALL=(ALL) NOPASSWD: NETWORKING, SOFTWARE, SERVICES, PROCESSES, STORAGE
+{% if common.sudo.operators_rules | default([]) | length > 0 %}
+# Operators are opt-in. Keep this list narrow and review it like any sudo rule.
+{% for rule in common.sudo.operators_rules %}
+%operators {{ rule }}
+{% endfor %}
+{% endif %}
 
 # Сохранение сессии
 Defaults        timestamp_timeout=15
