@@ -64,9 +64,23 @@
       {% else %}ERROR{% endif %}
     result_actual: >-
       {% if item.key == 'security_updates' %}{{ audit_facts.security_updates | join('; ') | default('нет обновлений') }}
+      {% elif item.key == 'os_release' %}{{ audit_facts.os_release | regex_search('PRETTY_NAME=.*') | default('не получено') }}
+      {% elif item.key in ['ssh_root', 'ssh_password', 'ssh_effective'] %}{{ audit_facts.sshd | regex_findall('(?im)^(?:port|permitrootlogin|passwordauthentication|allowusers|allowgroups) .*') | join('; ') | default('не получено') }}
+      {% elif item.key in ['firewall', 'packet_filter'] %}{{ (audit_facts.ufw if item.key == 'firewall' else audit_facts.packet_filter) | truncate(500, true, '...') }}
+      {% elif item.key in ['listening_ports'] %}{{ audit_facts.sockets | truncate(500, true, '...') }}
+      {% elif item.key in ['users', 'interactive_users', 'sudoers'] %}{{ (audit_facts.users if item.key != 'sudoers' else audit_facts.sudoers) | truncate(500, true, '...') }}
+      {% elif item.key == 'authorized_keys' %}{{ audit_facts.authorized_keys | default('ключи не найдены') }}
       {% elif item.key == 'uid0' %}{{ audit_facts.uid0 | join(', ') }}
+      {% elif item.key in ['fail2ban', 'auditd', 'ossec', 'falco', 'protection_status'] %}{{ audit_facts.security_services }}
+      {% elif item.key in ['audit_rules', 'audit_lost'] %}{{ audit_facts.auditd | truncate(500, true, '...') }}
+      {% elif item.key == 'apparmor' %}{{ audit_facts.apparmor | truncate(500, true, '...') }}
+      {% elif item.key == 'journald' %}{{ audit_facts.journald | truncate(500, true, '...') }}; persistent={{ audit_facts.journald_persistent }}
+      {% elif item.key == 'logrotate' %}{{ audit_logrotate.stderr | default(audit_logrotate.stdout) | truncate(500, true, '...') }}
+      {% elif item.key in ['docker', 'docker_inventory', 'docker_socket', 'docker_mounts', 'docker_network', 'docker_ports', 'docker_users', 'docker_caps', 'docker_tags'] %}{{ audit_facts.docker | truncate(500, true, '...') }}
+      {% elif item.key == 'netbird' %}{{ audit_netbird.stdout | default('NetBird недоступен') | truncate(500, true, '...') }}
+      {% elif item.key == 'update_time' %}{{ audit_facts.update_time | replace('\n', '; ') }}
       {% elif item.key == 'reboot' %}{{ 'требуется' if audit_facts.reboot_required else 'не требуется' }}
-      {% else %}см. собранные данные{% endif %}
+      {% else %}проверка выполнена, подробности отсутствуют{% endif %}
   loop: "{{ audit_standard.checks }}"
   loop_control:
     label: "{{ item.id }}"
