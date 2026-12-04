@@ -32,6 +32,15 @@ ansible-playbook -i maintenance-inventory.yml playbook_remediate.yaml \
 
 После проверки плана примените его с `-e apply_remediations=true`. Сейчас allow-list включает `SSH-02`, `SSH-03` и `LOG-01`; SSH-конфигурация резервируется, валидируется и проверяется повторным подключением.
 
+Дополнительные read-only режимы:
+
+```bash
+ansible-playbook -i maintenance-inventory.yml playbook_events.yaml
+ansible-playbook -i maintenance-inventory.yml playbook_protection_status.yaml
+```
+
+Они создают локальные Markdown/JSON или JSON-отчёты и не устанавливают пакеты, не меняют конфигурацию и не очищают журналы.
+
 Если выполнение прервалось или завершилось ошибкой, при следующем запуске скрипт предложит продолжить с уже введёнными данными либо начать с нуля. Скрипт также сохраняет завершённые этапы: например, после успешной подготовки сервера он продолжит с проверки входа под основным администратором, не повторяя подготовку. Состояние хранится в JSON-файле с правами `0600` и не выполняется как shell-код. После успешного завершения сохранённые временные данные удаляются.
 
 Сохранение root-пароля между запусками выполняется только после явного подтверждения. Для production рекомендуется не сохранять пароль и использовать SSH-ключ или защищённое хранилище операционной системы.
@@ -136,6 +145,8 @@ playbook_monitoring.yaml           # опционально
 playbook_backup.yaml               # опционально
 playbook_audit.yaml                # read-only аудит и отчёты
 playbook_remediate.yaml            # allow-list исправлений с резервированием
+playbook_events.yaml               # анализ событий безопасности
+playbook_protection_status.yaml    # проверка средств защиты
 security_standard.yml              # версионируемый стандарт проверок
 profiles.yml                       # профили применимости
 server_registry.yml.example        # пример локального реестра

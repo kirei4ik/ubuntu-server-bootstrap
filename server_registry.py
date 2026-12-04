@@ -15,7 +15,7 @@ def load(path):
 
 
 def save(path, servers):
-    directory = os.path.dirname(path)
+    directory = os.path.dirname(path) or "."
     os.makedirs(directory, mode=0o700, exist_ok=True)
     fd, temporary = tempfile.mkstemp(prefix=".servers.", dir=directory, text=True)
     try:

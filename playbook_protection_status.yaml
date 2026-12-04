@@ -1,0 +1,15 @@
+---
+- name: Read-only protection status check
+  hosts: all
+  become: true
+  gather_facts: true
+  pre_tasks:
+    - name: Create local report directory
+      ansible.builtin.file:
+        path: "{{ protection_output_dir }}"
+        state: directory
+        mode: '0700'
+      delegate_to: localhost
+      become: false
+  roles:
+    - protection_status
