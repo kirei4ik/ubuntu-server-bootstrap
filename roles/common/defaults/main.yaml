@@ -70,6 +70,8 @@ common:
         rule: "ALL=(ALL:ALL) NOPASSWD:ALL"
       - user: "root"
         rule: "ALL=(ALL:ALL) ALL"
+
+  authorized_keys_exclusive: false
   
   # Настройка системного hostname.
   # По умолчанию hostname сервера равен inventory_hostname — имени хоста

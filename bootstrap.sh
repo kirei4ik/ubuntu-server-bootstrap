@@ -3,7 +3,7 @@ set -Eeuo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STATE_DIR="${TMPDIR:-/tmp}/ubuntu-bootstrap"
-STATE_FILE="$STATE_DIR/state.sh"
+STATE_FILE="$STATE_DIR/state.json"
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/ubuntu-bootstrap.XXXXXX")"
 INVENTORY_FILE="$TMP_DIR/inventory.yml"
 VARS_FILE="$TMP_DIR/vars.yml"
@@ -18,6 +18,54 @@ die() {
   echo "Ошибка: $*" >&2
   exit 1
 }
+
+if [[ "${1:-}" == "audit" ]]; then
+  shift
+  AUDIT_INVENTORY=""
+  AUDIT_OUTPUT="reports"
+  AUDIT_PROFILES="base"
+  while (($# > 0)); do
+    case "$1" in
+      -i|--inventory)
+        [[ $# -ge 2 ]] || die "после $1 требуется путь к inventory"
+        AUDIT_INVENTORY="$2"
+        shift 2
+        ;;
+      --output)
+        [[ $# -ge 2 ]] || die "после --output требуется каталог"
+        AUDIT_OUTPUT="$2"
+        shift 2
+        ;;
+      --profiles)
+        [[ $# -ge 2 ]] || die "после --profiles требуется список"
+        AUDIT_PROFILES="$2"
+        shift 2
+        ;;
+      --help|-h)
+        cat <<'EOF'
+Использование:
+  ./bootstrap.sh audit -i inventory.yml [--profiles base,docker] [--output reports]
+
+Режим audit только собирает данные и создаёт Markdown/JSON-отчёты на контроллере.
+EOF
+        exit 0
+        ;;
+      *) die "неизвестный параметр audit: $1" ;;
+    esac
+  done
+  [[ -n "$AUDIT_INVENTORY" ]] || die "укажите inventory через -i или --inventory"
+  command -v ansible-playbook >/dev/null 2>&1 || die "не найден ansible-playbook"
+  IFS=',' read -r -a AUDIT_PROFILE_ARRAY <<< "$AUDIT_PROFILES"
+  AUDIT_PROFILE_JSON="["
+  for profile in "${AUDIT_PROFILE_ARRAY[@]}"; do
+    [[ "$profile" =~ ^[a-z0-9-]+$ ]] || die "некорректный профиль: $profile"
+    AUDIT_PROFILE_JSON+="'$profile',"
+  done
+  AUDIT_PROFILE_JSON="${AUDIT_PROFILE_JSON%,}]"
+  exec ansible-playbook -i "$AUDIT_INVENTORY" "$PROJECT_DIR/playbook_audit.yaml" \
+    -e "audit_output_dir=$AUDIT_OUTPUT" \
+    -e "server_profiles=$AUDIT_PROFILE_JSON"
+fi
 
 quote_yaml() {
   local value="$1"
@@ -38,13 +86,10 @@ valid_public_key() {
 }
 
 save_input_state() {
-  local state_tmp="${STATE_FILE}.tmp.$$"
-  declare -p SERVER_ADDRESS ROOT_USER ROOT_PASSWORD SERVER_HOSTNAME \
-    PRIMARY_USER PRIMARY_KEY USERS_YAML USERS_SUMMARY FIREWALL_RULES FIREWALL_SUMMARY \
-    BOOTSTRAP_STEP \
-    >"$state_tmp"
-  chmod 600 "$state_tmp"
-  mv -f "$state_tmp" "$STATE_FILE"
+  python3 "$PROJECT_DIR/bootstrap_state.py" save "$STATE_FILE" \
+    "$SERVER_ADDRESS" "$SERVER_PORT" "$ROOT_USER" "$STATE_ROOT_PASSWORD" "$SERVER_HOSTNAME" \
+    "$PRIMARY_USER" "$PRIMARY_KEY" "$USERS_YAML" "$USERS_SUMMARY" "$FIREWALL_RULES" \
+    "$FIREWALL_SUMMARY" "$BOOTSTRAP_STEP"
 }
 
 run_ansible_with_retry() {
@@ -74,23 +119,37 @@ command -v ansible-playbook >/dev/null 2>&1 || die "не найден ansible-pl
 command -v ssh >/dev/null 2>&1 || die "не найден ssh"
 command -v ssh-keyscan >/dev/null 2>&1 || die "не найден ssh-keyscan"
 command -v ssh-keygen >/dev/null 2>&1 || die "не найден ssh-keygen"
+command -v python3 >/dev/null 2>&1 || die "не найден python3 для безопасного хранения состояния"
 
 RESUME_STATE=false
 if [[ -f "$STATE_FILE" ]]; then
   echo "Найдены сохранённые данные незавершённого bootstrap."
   read -r -p "Продолжить с ними? [Y/n]: " RESUME_CONFIRM
   if [[ ! "${RESUME_CONFIRM:-Y}" =~ ^([nN]|[nN][oO])$ ]]; then
-    # The file is created by this script with mode 0600 in a mode 0700 directory.
-    source "$STATE_FILE"
-    if [[ -z "${BOOTSTRAP_STEP:-}" ]]; then
-      echo "Это сохранение создано старой версией bootstrap без checkpoint-этапов."
-      read -r -p "Подготовка сервера уже завершилась успешно? [y/N]: " PREPARE_DONE
-      if [[ "${PREPARE_DONE:-N}" =~ ^([yY]|[yY][eE][sS])$ ]]; then
-        BOOTSTRAP_STEP="prepare_done"
-      else
-        BOOTSTRAP_STEP="input_saved"
-      fi
-      save_input_state
+    STATE_VALUES=()
+    while IFS= read -r -d '' state_value; do
+      STATE_VALUES+=("$state_value")
+    done < <(python3 "$PROJECT_DIR/bootstrap_state.py" load "$STATE_FILE")
+    ((${#STATE_VALUES[@]} == 12)) || die "повреждено сохранённое состояние"
+    SERVER_ADDRESS="${STATE_VALUES[0]}"
+    SERVER_PORT="${STATE_VALUES[1]}"
+    ROOT_USER="${STATE_VALUES[2]}"
+    ROOT_PASSWORD="${STATE_VALUES[3]}"
+    SERVER_HOSTNAME="${STATE_VALUES[4]}"
+    PRIMARY_USER="${STATE_VALUES[5]}"
+    PRIMARY_KEY="${STATE_VALUES[6]}"
+    USERS_YAML="${STATE_VALUES[7]}"
+    USERS_SUMMARY="${STATE_VALUES[8]}"
+    FIREWALL_RULES="${STATE_VALUES[9]}"
+    FIREWALL_SUMMARY="${STATE_VALUES[10]}"
+    BOOTSTRAP_STEP="${STATE_VALUES[11]}"
+    SERVER_PORT="${SERVER_PORT:-22}"
+    STATE_ROOT_PASSWORD="$ROOT_PASSWORD"
+    if [[ -z "$ROOT_PASSWORD" ]]; then
+      read -r -s -p "Пароль пользователя $ROOT_USER для продолжения: " ROOT_PASSWORD
+      printf '\n'
+      [[ -n "$ROOT_PASSWORD" ]] || die "пароль не может быть пустым"
+      STATE_ROOT_PASSWORD="$ROOT_PASSWORD"
     fi
     RESUME_STATE=true
   else
@@ -102,11 +161,22 @@ if [[ "$RESUME_STATE" == false ]]; then
   read -r -p "IP или hostname сервера: " SERVER_ADDRESS
   [[ -n "$SERVER_ADDRESS" ]] || die "адрес сервера не может быть пустым"
 
+  read -r -p "SSH-порт [22]: " SERVER_PORT
+  SERVER_PORT="${SERVER_PORT:-22}"
+  [[ "$SERVER_PORT" =~ ^[0-9]+$ ]] && (( SERVER_PORT >= 1 && SERVER_PORT <= 65535 )) || die "некорректный SSH-порт"
+
   read -r -p "Root-пользователь [root]: " ROOT_USER
   ROOT_USER="${ROOT_USER:-root}"
   read -r -s -p "Пароль пользователя $ROOT_USER: " ROOT_PASSWORD
   printf '\n'
   [[ -n "$ROOT_PASSWORD" ]] || die "пароль не может быть пустым"
+  read -r -p "Сохранить пароль в локальном состоянии (файл 0600)? [y/N]: " SAVE_PASSWORD
+  if [[ "${SAVE_PASSWORD:-N}" =~ ^([yY]|[yY][eE][sS])$ ]]; then
+    STATE_ROOT_PASSWORD="$ROOT_PASSWORD"
+  else
+    STATE_ROOT_PASSWORD=""
+    echo "Пароль не будет сохранён; после прерывания его потребуется ввести повторно."
+  fi
 
   DEFAULT_HOSTNAME="${SERVER_ADDRESS//./-}"
   read -r -p "Hostname [$DEFAULT_HOSTNAME]: " SERVER_HOSTNAME
@@ -184,14 +254,14 @@ fi
 
 echo
 echo "Проверка host key сервера"
-if ! ssh-keyscan -T 10 -t ed25519,ecdsa,rsa "$SERVER_ADDRESS" \
+if ! ssh-keyscan -T 10 -p "$SERVER_PORT" -t ed25519,ecdsa,rsa "$SERVER_ADDRESS" \
   >"$KNOWN_HOSTS_FILE" 2>"$KEYSCAN_ERROR_FILE"; then
   echo "Не удалось получить host key сервера." >&2
   if [[ -s "$KEYSCAN_ERROR_FILE" ]]; then
     echo "Причина от ssh-keyscan:" >&2
     sed 's/^/  /' "$KEYSCAN_ERROR_FILE" >&2
   fi
-  echo "Проверьте адрес сервера, доступность TCP-порта 22 и запущенный SSH-сервис." >&2
+  echo "Проверьте адрес сервера, доступность TCP-порта $SERVER_PORT и запущенный SSH-сервис." >&2
   exit 1
 fi
 [[ -s "$KNOWN_HOSTS_FILE" ]] || die "сервер не вернул host key"
@@ -208,7 +278,7 @@ all:
       ansible_host: $(quote_yaml "$SERVER_ADDRESS")
       ansible_user: $(quote_yaml "$ROOT_USER")
       ansible_password: $(quote_yaml "$ROOT_PASSWORD")
-      ansible_port: 22
+      ansible_port: $(quote_yaml "$SERVER_PORT")
 EOF
 
 {
@@ -223,6 +293,7 @@ cat <<EOF
 
 Будет настроен сервер:
   Адрес: $SERVER_ADDRESS
+  SSH-порт: $SERVER_PORT
   Hostname: $SERVER_HOSTNAME
 
 Пользователи:
@@ -265,7 +336,7 @@ fi
 
 if [[ "$BOOTSTRAP_STEP" == "prepare_done" ]]; then
   echo "[2/8] Проверяем SSH-вход под $PRIMARY_USER"
-  ssh -o BatchMode=yes -o ConnectTimeout=10 -o ConnectionAttempts=3 -o PasswordAuthentication=no \
+  ssh -p "$SERVER_PORT" -o BatchMode=yes -o ConnectTimeout=10 -o ConnectionAttempts=3 -o PasswordAuthentication=no \
     -o UserKnownHostsFile="$KNOWN_HOSTS_FILE" -o StrictHostKeyChecking=yes \
     "$PRIMARY_USER@$SERVER_ADDRESS" true \
     || die "не удалось войти под $PRIMARY_USER. Проверьте, что соответствующий приватный ключ доступен ssh-agent или стандартному SSH-клиенту"
@@ -279,7 +350,7 @@ all:
     target:
       ansible_host: $(quote_yaml "$SERVER_ADDRESS")
       ansible_user: $(quote_yaml "$PRIMARY_USER")
-      ansible_port: 22
+      ansible_port: $(quote_yaml "$SERVER_PORT")
 EOF
 
 if [[ "$BOOTSTRAP_STEP" == "admin_login_done" ]]; then
@@ -294,7 +365,7 @@ fi
 
 if [[ "$BOOTSTRAP_STEP" == "harden_done" ]]; then
   echo "[4/8] Проверяем доступ под $PRIMARY_USER после hardening"
-  ssh -o BatchMode=yes -o ConnectTimeout=10 -o ConnectionAttempts=3 -o PasswordAuthentication=no \
+  ssh -p "$SERVER_PORT" -o BatchMode=yes -o ConnectTimeout=10 -o ConnectionAttempts=3 -o PasswordAuthentication=no \
     -o UserKnownHostsFile="$KNOWN_HOSTS_FILE" -o StrictHostKeyChecking=yes \
     "$PRIMARY_USER@$SERVER_ADDRESS" true \
     || die "SSH-проверка после hardening не прошла"
@@ -304,7 +375,7 @@ fi
 
 if [[ "$BOOTSTRAP_STEP" == "post_harden_verified" ]]; then
   echo "[5/8] Проверяем UFW"
-  ssh -o BatchMode=yes -o ConnectionAttempts=3 -o UserKnownHostsFile="$KNOWN_HOSTS_FILE" -o StrictHostKeyChecking=yes "$PRIMARY_USER@$SERVER_ADDRESS" \
+  ssh -p "$SERVER_PORT" -o BatchMode=yes -o ConnectionAttempts=3 -o UserKnownHostsFile="$KNOWN_HOSTS_FILE" -o StrictHostKeyChecking=yes "$PRIMARY_USER@$SERVER_ADDRESS" \
     'sudo ufw status verbose'
   BOOTSTRAP_STEP="ufw_verified"
   save_input_state
@@ -312,7 +383,7 @@ fi
 
 if [[ "$BOOTSTRAP_STEP" == "ufw_verified" ]]; then
   echo "[6/8] Проверяем fail2ban и auditd"
-  ssh -o BatchMode=yes -o ConnectionAttempts=3 -o UserKnownHostsFile="$KNOWN_HOSTS_FILE" -o StrictHostKeyChecking=yes "$PRIMARY_USER@$SERVER_ADDRESS" \
+  ssh -p "$SERVER_PORT" -o BatchMode=yes -o ConnectionAttempts=3 -o UserKnownHostsFile="$KNOWN_HOSTS_FILE" -o StrictHostKeyChecking=yes "$PRIMARY_USER@$SERVER_ADDRESS" \
     'systemctl is-active fail2ban; systemctl is-active auditd'
   BOOTSTRAP_STEP="security_verified"
   save_input_state
@@ -321,4 +392,4 @@ fi
 rm -f "$STATE_FILE"
 echo "[7/8] Host key сохранён только во временном файле и удалён после завершения"
 echo "[8/8] Настройка завершена"
-echo "Подключение: ssh $PRIMARY_USER@$SERVER_ADDRESS"
+echo "Подключение: ssh -p $SERVER_PORT $PRIMARY_USER@$SERVER_ADDRESS"

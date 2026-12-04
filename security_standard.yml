@@ -1,0 +1,19 @@
+---
+# Versioned security expectations. Exceptions and profiles can be reviewed in Git.
+version: 1
+checks:
+  - {id: OS-01, key: os_release, name: Ubuntu operating system, expected: Ubuntu 22.04 or 24.04 LTS, risk: Unsupported OS increases maintenance risk, recommendation: Upgrade to a supported Ubuntu LTS, autofix: false}
+  - {id: OS-02, key: security_updates, name: Security updates, expected: No pending security updates, risk: Known vulnerabilities may remain exploitable, recommendation: Review and install updates, autofix: false}
+  - {id: SSH-02, key: ssh_root, name: Root SSH login, expected: PermitRootLogin no, risk: Direct privileged login increases attack impact, recommendation: Use named administrator accounts, autofix: true}
+  - {id: SSH-03, key: ssh_password, name: SSH password authentication, expected: PasswordAuthentication no, risk: Password guessing and credential reuse, recommendation: Use SSH keys, autofix: true}
+  - {id: NET-01, key: firewall, name: Firewall state, expected: UFW is active, risk: Unfiltered inbound traffic, recommendation: Review and enable firewall after access validation, autofix: false}
+  - {id: NET-04, key: listening_ports, name: Listening ports, expected: Every listening port is documented, risk: Unexpected services may be exposed, recommendation: Compare ports with the server profile, autofix: false}
+  - {id: USR-02, key: uid0, name: UID 0 accounts, expected: Only root has UID 0, risk: Hidden privileged accounts, recommendation: Investigate unauthorized accounts, autofix: false}
+  - {id: SEC-01, key: fail2ban, name: Fail2Ban service, expected: Service is active, risk: Repeated authentication attacks are not blocked, recommendation: Enable and test the SSH jail, autofix: false}
+  - {id: SEC-03, key: auditd, name: Auditd service, expected: Service is active, risk: Security events may not be recorded, recommendation: Enable auditd and validate loaded rules, autofix: false}
+  - {id: SEC-06, key: apparmor, name: AppArmor, expected: Service and profiles are active, risk: Reduced confinement of vulnerable services, recommendation: Review loaded profiles, autofix: false}
+  - {id: LOG-01, key: journald, name: Persistent journald, expected: Journals persist across reboot, risk: Loss of forensic evidence, recommendation: Configure persistent journald storage, autofix: true}
+  - {id: LOG-03, key: logrotate, name: Log rotation, expected: logrotate configuration validates, risk: Log growth can fill the disk, recommendation: Fix invalid rotation rules, autofix: true}
+  - {id: DCK-02, key: docker, profiles: [docker, coolify, n8n], name: Privileged containers, expected: No unapproved privileged containers, risk: Container escape impact is increased, recommendation: Review privileged containers and profile exceptions, autofix: false}
+  - {id: NET-05, key: netbird, profiles: [vpn-only, coolify], name: NetBird, expected: NetBird is available when required by profile, risk: Administrative access path may be unavailable, recommendation: Validate NetBird separately, autofix: false}
+  - {id: OS-05, key: reboot, name: Reboot requirement, expected: No pending reboot, risk: Security updates may not be active, recommendation: Schedule a controlled reboot, autofix: false}

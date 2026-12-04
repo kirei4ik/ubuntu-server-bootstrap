@@ -1,0 +1,14 @@
+---
+profiles:
+  base:
+    description: General Ubuntu Server requirements.
+  docker:
+    description: Host running Docker containers.
+  public-web:
+    description: Publicly reachable web applications.
+  vpn-only:
+    description: Administrative access is expected through NetBird.
+  coolify:
+    description: Server managed by Coolify.
+  n8n:
+    description: Server running n8n integrations.

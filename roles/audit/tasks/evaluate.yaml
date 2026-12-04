@@ -1,0 +1,65 @@
+---
+- name: Build normalized audit facts
+  ansible.builtin.set_fact:
+    audit_facts:
+      os_release: "{{ audit_os_release.stdout | default('') }}"
+      security_updates: "{{ audit_updates.stdout_lines | default([]) }}"
+      sshd: "{{ audit_sshd.stdout | default('') }}"
+      ufw: "{{ audit_ufw.stdout | default('') }}"
+      sockets: "{{ audit_sockets.stdout | default('') }}"
+      uid0: "{{ audit_uid0.stdout_lines | default([]) }}"
+      security_services: "{{ audit_security_services.stdout | default('') }}"
+      apparmor: "{{ audit_apparmor.stdout | default('') }}"
+      journald: "{{ audit_journald.stdout | default('') }}"
+      journald_persistent: "{{ audit_journal_dir.stat.isdir | default(false) }}"
+      docker: "{{ audit_docker.stdout | default('') }}"
+      reboot_required: "{{ audit_reboot.stat.exists | default(false) }}"
+
+- name: Evaluate checks
+  ansible.builtin.set_fact:
+    audit_results: "{{ audit_results | default([]) + [item | combine({'status': result_status, 'actual': result_actual})] }}"
+  vars:
+    result_status: >-
+      {% if item.profiles is defined and item.profiles | intersect(audit_profiles) | length == 0 %}NOT_APPLICABLE
+      {% elif item.id in audit_exceptions %}EXCEPTION
+      {% elif item.key == 'os_release' and audit_os_release.rc != 0 %}ERROR
+      {% elif item.key == 'security_updates' and audit_updates.rc != 0 %}ERROR
+      {% elif item.key in ['ssh_root', 'ssh_password'] and audit_sshd.rc != 0 %}ERROR
+      {% elif item.key == 'firewall' and audit_ufw.rc != 0 %}ERROR
+      {% elif item.key == 'logrotate' and audit_logrotate.rc != 0 %}ERROR
+      {% elif item.key == 'docker' and audit_docker.rc != 0 %}ERROR
+      {% elif item.key == 'os_release' %}{{ 'PASS' if 'Ubuntu' in audit_facts.os_release else 'FAIL' }}
+      {% elif item.key == 'security_updates' %}{{ 'PASS' if audit_facts.security_updates | length == 0 else 'WARNING' }}
+      {% elif item.key == 'ssh_password' %}{{ 'PASS' if 'passwordauthentication no' in audit_facts.sshd | lower else 'FAIL' }}
+      {% elif item.key == 'ssh_root' %}{{ 'PASS' if 'permitrootlogin no' in audit_facts.sshd | lower else 'FAIL' }}
+      {% elif item.key == 'firewall' %}{{ 'PASS' if 'Status: active' in audit_facts.ufw else 'FAIL' }}
+      {% elif item.key == 'listening_ports' %}WARNING
+      {% elif item.key == 'uid0' %}{{ 'PASS' if audit_facts.uid0 | length == 1 else 'FAIL' }}
+      {% elif item.key == 'fail2ban' %}{{ 'PASS' if 'fail2ban=active' in audit_facts.security_services else 'FAIL' }}
+      {% elif item.key == 'auditd' %}{{ 'PASS' if 'auditd=active' in audit_facts.security_services else 'FAIL' }}
+      {% elif item.key == 'apparmor' %}{{ 'PASS' if 'apparmor=active' in audit_facts.security_services and audit_facts.apparmor | length > 0 else 'FAIL' }}
+      {% elif item.key == 'journald' %}{{ 'PASS' if 'active' in audit_facts.journald and audit_facts.journald_persistent else 'WARNING' }}
+      {% elif item.key == 'logrotate' %}{{ 'PASS' if audit_logrotate.rc == 0 else 'ERROR' }}
+      {% elif item.key == 'docker' %}{{ 'WARNING' if 'privileged=true' in audit_facts.docker else 'PASS' }}
+      {% elif item.key == 'netbird' %}{{ 'PASS' if audit_netbird.rc == 0 else 'ERROR' }}
+      {% elif item.key == 'reboot' %}{{ 'WARNING' if audit_facts.reboot_required else 'PASS' }}
+      {% else %}ERROR{% endif %}
+    result_actual: >-
+      {% if item.key == 'security_updates' %}{{ audit_facts.security_updates | join('; ') | default('нет обновлений') }}
+      {% elif item.key == 'uid0' %}{{ audit_facts.uid0 | join(', ') }}
+      {% elif item.key == 'reboot' %}{{ 'требуется' if audit_facts.reboot_required else 'не требуется' }}
+      {% else %}см. собранные данные{% endif %}
+  loop: "{{ audit_standard.checks }}"
+  loop_control:
+    label: "{{ item.id }}"
+
+- name: Write audit reports on the controller
+  ansible.builtin.template:
+    src: "{{ item.template }}"
+    dest: "{{ audit_output_dir }}/{{ inventory_hostname }}{{ item.suffix }}"
+    mode: '0600'
+  delegate_to: localhost
+  become: false
+  loop:
+    - {template: audit.md.j2, suffix: .md}
+    - {template: audit.json.j2, suffix: .json}

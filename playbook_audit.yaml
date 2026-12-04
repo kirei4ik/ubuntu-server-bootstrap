@@ -1,0 +1,46 @@
+---
+- name: Read-only security audit
+  hosts: all
+  become: true
+  gather_facts: true
+  vars:
+    audit_profiles: "{{ server_profiles | default(['base']) }}"
+  pre_tasks:
+    - name: Validate supported operating system
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.distribution == 'Ubuntu'
+          - ansible_facts.distribution_major_version | int in [22, 24]
+        fail_msg: "Read-only audit supports Ubuntu 22.04 and 24.04."
+    - name: Load versioned security standard
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/security_standard.yml"
+        name: audit_standard
+    - name: Load supported profiles
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/profiles.yml"
+        name: audit_profile_catalog
+    - name: Validate requested profiles
+      ansible.builtin.assert:
+        that:
+          - item in audit_profile_catalog.profiles
+        fail_msg: "Unknown audit profile: {{ item }}"
+      loop: "{{ audit_profiles }}"
+    - name: Create local report directory
+      ansible.builtin.file:
+        path: "{{ audit_output_dir | default(playbook_dir + '/reports') }}"
+        state: directory
+        mode: '0700'
+      delegate_to: localhost
+      become: false
+  roles:
+    - audit
+  post_tasks:
+    - name: Print audit summary
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }}:
+          PASS={{ audit_results | selectattr('status', 'equalto', 'PASS') | list | length }},
+          FAIL={{ audit_results | selectattr('status', 'equalto', 'FAIL') | list | length }},
+          WARNING={{ audit_results | selectattr('status', 'equalto', 'WARNING') | list | length }},
+          ERROR={{ audit_results | selectattr('status', 'equalto', 'ERROR') | list | length }}

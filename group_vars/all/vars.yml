@@ -55,6 +55,8 @@ common:
         rule: "ALL=(ALL:ALL) NOPASSWD:ALL"
       - user: "root"
         rule: "ALL=(ALL:ALL) ALL"
+
+  authorized_keys_exclusive: false
   
   # Управление системным hostname сервера.
   # При set_hostname: true роль common установит hostname через Ansible-модуль

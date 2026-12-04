@@ -1,0 +1,15 @@
+# Security audit: {{ inventory_hostname }}
+
+- Checked: {{ ansible_date_time.iso8601 }}
+- Profiles: {{ audit_profiles | join(', ') }}
+
+{% for result in audit_results | default([]) %}
+### [{{ result.status }}] {{ result.id }} — {{ result.name }}
+
+- Actual: {{ result.actual | replace('\n', ' ') }}
+- Requirement: {{ result.expected }}
+- Risk: {{ result.risk }}
+- Recommendation: {{ result.recommendation }}
+- Automatic fix: {{ 'yes' if result.autofix else 'no' }}
+
+{% endfor %}
