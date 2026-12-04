@@ -24,6 +24,15 @@
   changed_when: false
   failed_when: false
 
+- name: Read automatic updates and time synchronization
+  ansible.builtin.shell: |
+    systemctl is-enabled unattended-upgrades 2>&1
+    printf '\n--NTP--\n'
+    timedatectl show -p NTPSynchronized --value 2>&1
+  register: audit_update_time
+  changed_when: false
+  failed_when: false
+
 - name: Read effective SSH configuration
   ansible.builtin.command: sshd -T
   register: audit_sshd

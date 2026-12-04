@@ -4,12 +4,18 @@
     audit_facts:
       os_release: "{{ audit_os_release.stdout | default('') }}"
       security_updates: "{{ audit_updates.stdout_lines | default([]) }}"
+      update_time: "{{ audit_update_time.stdout | default('') }}"
       sshd: "{{ audit_sshd.stdout | default('') }}"
       ufw: "{{ audit_ufw.stdout | default('') }}"
       sockets: "{{ audit_sockets.stdout | default('') }}"
+      packet_filter: "{{ audit_packet_filter.stdout | default('') }}"
+      users: "{{ audit_users.stdout | default('') }}"
       uid0: "{{ audit_uid0.stdout_lines | default([]) }}"
+      sudoers: "{{ audit_sudoers.stdout | default('') }}"
+      authorized_keys: "{{ audit_authorized_keys.stdout | default('') }}"
       security_services: "{{ audit_security_services.stdout | default('') }}"
       apparmor: "{{ audit_apparmor.stdout | default('') }}"
+      auditd: "{{ audit_auditd.stdout | default('') }}"
       journald: "{{ audit_journald.stdout | default('') }}"
       journald_persistent: "{{ audit_journal_dir.stat.isdir | default(false) }}"
       docker: "{{ audit_docker.stdout | default('') }}"
@@ -24,23 +30,35 @@
       {% elif item.id in audit_exceptions %}EXCEPTION
       {% elif item.key == 'os_release' and audit_os_release.rc != 0 %}ERROR
       {% elif item.key == 'security_updates' and audit_updates.rc != 0 %}ERROR
-      {% elif item.key in ['ssh_root', 'ssh_password'] and audit_sshd.rc != 0 %}ERROR
+      {% elif item.key == 'update_time' and audit_update_time.rc != 0 %}ERROR
+      {% elif item.key in ['ssh_root', 'ssh_password', 'ssh_effective'] and audit_sshd.rc != 0 %}ERROR
       {% elif item.key == 'firewall' and audit_ufw.rc != 0 %}ERROR
       {% elif item.key == 'logrotate' and audit_logrotate.rc != 0 %}ERROR
       {% elif item.key == 'docker' and audit_docker.rc != 0 %}ERROR
       {% elif item.key == 'os_release' %}{{ 'PASS' if 'Ubuntu' in audit_facts.os_release else 'FAIL' }}
       {% elif item.key == 'security_updates' %}{{ 'PASS' if audit_facts.security_updates | length == 0 else 'WARNING' }}
+      {% elif item.key == 'update_time' %}{{ 'PASS' if 'enabled' in audit_facts.update_time and 'true' in audit_facts.update_time else 'WARNING' }}
       {% elif item.key == 'ssh_password' %}{{ 'PASS' if 'passwordauthentication no' in audit_facts.sshd | lower else 'FAIL' }}
       {% elif item.key == 'ssh_root' %}{{ 'PASS' if 'permitrootlogin no' in audit_facts.sshd | lower else 'FAIL' }}
+      {% elif item.key == 'ssh_effective' %}{{ 'PASS' if audit_facts.sshd | length > 0 else 'ERROR' }}
       {% elif item.key == 'firewall' %}{{ 'PASS' if 'Status: active' in audit_facts.ufw else 'FAIL' }}
+      {% elif item.key == 'packet_filter' %}{{ 'PASS' if audit_facts.packet_filter | length > 0 else 'ERROR' }}
       {% elif item.key == 'listening_ports' %}WARNING
+      {% elif item.key in ['users', 'interactive_users', 'sudoers'] %}WARNING
+      {% elif item.key == 'authorized_keys' %}{{ 'PASS' if audit_facts.authorized_keys | length > 0 else 'WARNING' }}
       {% elif item.key == 'uid0' %}{{ 'PASS' if audit_facts.uid0 | length == 1 else 'FAIL' }}
       {% elif item.key == 'fail2ban' %}{{ 'PASS' if 'fail2ban=active' in audit_facts.security_services else 'FAIL' }}
       {% elif item.key == 'auditd' %}{{ 'PASS' if 'auditd=active' in audit_facts.security_services else 'FAIL' }}
+      {% elif item.key in ['audit_rules', 'audit_lost'] %}{{ 'PASS' if '-w ' in audit_facts.auditd and 'lost 0' in audit_facts.auditd else 'WARNING' }}
+      {% elif item.key in ['ossec', 'falco'] %}{{ 'PASS' if item.key ~ '=active' in audit_facts.security_services else 'NOT_APPLICABLE' }}
       {% elif item.key == 'apparmor' %}{{ 'PASS' if 'apparmor=active' in audit_facts.security_services and audit_facts.apparmor | length > 0 else 'FAIL' }}
       {% elif item.key == 'journald' %}{{ 'PASS' if 'active' in audit_facts.journald and audit_facts.journald_persistent else 'WARNING' }}
       {% elif item.key == 'logrotate' %}{{ 'PASS' if audit_logrotate.rc == 0 else 'ERROR' }}
+      {% elif item.key == 'docker_inventory' %}{{ 'PASS' if audit_docker.rc == 0 else 'NOT_APPLICABLE' }}
       {% elif item.key == 'docker' %}{{ 'WARNING' if 'privileged=true' in audit_facts.docker else 'PASS' }}
+      {% elif item.key in ['docker_socket', 'docker_mounts', 'docker_network', 'docker_ports', 'docker_users', 'docker_caps', 'docker_tags'] %}{{ 'WARNING' if audit_facts.docker | length > 0 else 'NOT_APPLICABLE' }}
+      {% elif item.key in ['log_sources', 'http_access_logs', 'docker_logs', 'log_cleanup', 'notification_channels'] %}WARNING
+      {% elif item.key == 'protection_status' %}{{ 'PASS' if 'fail2ban=active' in audit_facts.security_services and 'auditd=active' in audit_facts.security_services else 'WARNING' }}
       {% elif item.key == 'netbird' %}{{ 'PASS' if audit_netbird.rc == 0 else 'ERROR' }}
       {% elif item.key == 'reboot' %}{{ 'WARNING' if audit_facts.reboot_required else 'PASS' }}
       {% else %}ERROR{% endif %}
