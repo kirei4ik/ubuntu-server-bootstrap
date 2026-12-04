@@ -32,6 +32,13 @@
   changed_when: false
   failed_when: false
 
+- name: Redact common secret fields from report material
+  ansible.builtin.set_fact:
+    events_auth_redacted: "{{ events_auth.stdout | regex_replace('(?i)(authorization|cookie|password|token|secret)([=: ]+)[^\\r\\n]+', '\\1\\2[REDACTED]') }}"
+    events_audit_redacted: "{{ events_audit.stdout | regex_replace('(?i)(authorization|cookie|password|token|secret)([=: ]+)[^\\r\\n]+', '\\1\\2[REDACTED]') }}"
+    events_sudo_redacted: "{{ events_sudo.stdout | regex_replace('(?i)(authorization|cookie|password|token|secret)([=: ]+)[^\\r\\n]+', '\\1\\2[REDACTED]') }}"
+    events_docker_redacted: "{{ events_docker.stdout | regex_replace('(?i)(authorization|cookie|password|token|secret)([=: ]+)[^\\r\\n]+', '\\1\\2[REDACTED]') }}"
+
 - name: Write event analysis reports on the controller
   ansible.builtin.template:
     src: "{{ item.template }}"

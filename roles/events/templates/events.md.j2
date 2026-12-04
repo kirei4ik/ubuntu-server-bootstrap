@@ -6,13 +6,13 @@
 ## Authentication and SSH
 
 ```text
-{{ events_auth.stdout | default('Unable to collect') }}
+{{ events_auth_redacted | default('Unable to collect') }}
 ```
 
 ## Auditd
 
 ```text
-{{ events_audit.stdout | default('Unable to collect') }}
+{{ events_audit_redacted | default('Unable to collect') }}
 ```
 
 ## Fail2Ban
@@ -24,11 +24,11 @@
 ## Privileged commands
 
 ```text
-{{ events_sudo.stdout | default('Unable to collect') }}
+{{ events_sudo_redacted | default('Unable to collect') }}
 ```
 
 ## Docker events
 
 ```text
-{{ events_docker.stdout | default('Unable to collect') }}
+{{ events_docker_redacted | default('Unable to collect') }}
 ```
