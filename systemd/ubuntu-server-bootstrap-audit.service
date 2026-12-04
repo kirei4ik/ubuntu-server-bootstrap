@@ -1,0 +1,7 @@
+[Unit]
+Description=Ubuntu Server Bootstrap read-only security audit
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/ubuntu-server-bootstrap audit --inventory /etc/ubuntu-server-bootstrap/inventory.yml --output /var/lib/ubuntu-server-bootstrap/reports
