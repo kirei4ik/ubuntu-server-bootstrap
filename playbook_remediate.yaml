@@ -5,3 +5,20 @@
   gather_facts: true
   roles:
     - remediation
+
+- name: Re-audit after approved remediations
+  hosts: all
+  become: true
+  gather_facts: true
+  vars:
+    audit_profiles: "{{ server_profiles | default(['base']) }}"
+  pre_tasks:
+    - name: Load security standard for re-audit
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/security_standard.yml"
+        name: audit_standard
+  tasks:
+    - name: Run audit role after remediation
+      ansible.builtin.include_role:
+        name: audit
+      when: apply_remediations | bool

@@ -30,7 +30,7 @@ ansible-playbook -i maintenance-inventory.yml playbook_remediate.yaml \
   -e "remediation_actions=['SSH-03']"
 ```
 
-После проверки плана примените его с `-e apply_remediations=true`. Сейчас allow-list включает `SSH-02`, `SSH-03` и `LOG-01`; SSH-конфигурация резервируется, валидируется и проверяется повторным подключением.
+После проверки плана примените его с `-e apply_remediations=true`. Сейчас allow-list включает `SSH-02`, `SSH-03` и `LOG-01`; SSH-конфигурация резервируется, валидируется, проверяется повторным подключением и после применения выполняется повторный аудит.
 
 Дополнительные read-only режимы:
 
