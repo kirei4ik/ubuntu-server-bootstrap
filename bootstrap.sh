@@ -73,6 +73,78 @@ if [[ "${1:-}" == "servers" ]]; then
   exec python3 "$PROJECT_DIR/server_registry.py" "$@"
 fi
 
+if [[ "${1:-}" == "events" || "${1:-}" == "protection" || "${1:-}" == "remediate" ]]; then
+  MAINTENANCE_MODE="$1"
+  shift
+  MAINTENANCE_INVENTORY=""
+  MAINTENANCE_OUTPUT="reports"
+  MAINTENANCE_SINCE="24 hours ago"
+  MAINTENANCE_ACTIONS=""
+  MAINTENANCE_APPLY=false
+  while (($# > 0)); do
+    case "$1" in
+      -i|--inventory)
+        [[ $# -ge 2 ]] || die "после $1 требуется путь к inventory"
+        MAINTENANCE_INVENTORY="$2"
+        shift 2
+        ;;
+      --output)
+        [[ $# -ge 2 ]] || die "после --output требуется каталог"
+        MAINTENANCE_OUTPUT="$2"
+        shift 2
+        ;;
+      --since)
+        [[ $# -ge 2 ]] || die "после --since требуется период"
+        MAINTENANCE_SINCE="$2"
+        shift 2
+        ;;
+      --actions)
+        [[ $# -ge 2 ]] || die "после --actions требуется список ID"
+        MAINTENANCE_ACTIONS="$2"
+        shift 2
+        ;;
+      --apply)
+        MAINTENANCE_APPLY=true
+        shift
+        ;;
+      --help|-h)
+        cat <<'EOF'
+Использование:
+  ./bootstrap.sh events -i inventory.yml [--since "24 hours ago"] [--output reports]
+  ./bootstrap.sh protection -i inventory.yml [--output reports]
+  ./bootstrap.sh remediate -i inventory.yml --actions SSH-03 [--apply]
+EOF
+        exit 0
+        ;;
+      *) die "неизвестный параметр $MAINTENANCE_MODE: $1" ;;
+    esac
+  done
+  [[ -n "$MAINTENANCE_INVENTORY" ]] || die "укажите inventory через -i или --inventory"
+  command -v ansible-playbook >/dev/null 2>&1 || die "не найден ansible-playbook"
+  case "$MAINTENANCE_MODE" in
+    events)
+      exec ansible-playbook -i "$MAINTENANCE_INVENTORY" "$PROJECT_DIR/playbook_events.yaml" \
+        -e "events_output_dir=$MAINTENANCE_OUTPUT" -e "events_since=$MAINTENANCE_SINCE"
+      ;;
+    protection)
+      exec ansible-playbook -i "$MAINTENANCE_INVENTORY" "$PROJECT_DIR/playbook_protection_status.yaml" \
+        -e "protection_output_dir=$MAINTENANCE_OUTPUT"
+      ;;
+    remediate)
+      [[ -n "$MAINTENANCE_ACTIONS" ]] || die "укажите --actions, например SSH-03"
+      IFS=',' read -r -a ACTION_ARRAY <<< "$MAINTENANCE_ACTIONS"
+      ACTION_JSON="["
+      for action in "${ACTION_ARRAY[@]}"; do
+        [[ "$action" =~ ^(SSH-02|SSH-03|LOG-01)$ ]] || die "исправление не разрешено: $action"
+        ACTION_JSON+="'$action',"
+      done
+      ACTION_JSON="${ACTION_JSON%,}]"
+      exec ansible-playbook -i "$MAINTENANCE_INVENTORY" "$PROJECT_DIR/playbook_remediate.yaml" \
+        -e "remediation_actions=$ACTION_JSON" -e "apply_remediations=$MAINTENANCE_APPLY"
+      ;;
+  esac
+fi
+
 quote_yaml() {
   local value="$1"
   value="${value//\'/\'\'}"
