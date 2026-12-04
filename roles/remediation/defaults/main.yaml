@@ -1,0 +1,4 @@
+---
+remediation_actions: []
+apply_remediations: false
+remediation_backup_dir: /var/backups/ubuntu-bootstrap

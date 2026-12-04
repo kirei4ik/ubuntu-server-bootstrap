@@ -67,6 +67,12 @@ EOF
     -e "server_profiles=$AUDIT_PROFILE_JSON"
 fi
 
+if [[ "${1:-}" == "servers" ]]; then
+  shift
+  command -v python3 >/dev/null 2>&1 || die "не найден python3 для реестра серверов"
+  exec python3 "$PROJECT_DIR/server_registry.py" "$@"
+fi
+
 quote_yaml() {
   local value="$1"
   value="${value//\'/\'\'}"

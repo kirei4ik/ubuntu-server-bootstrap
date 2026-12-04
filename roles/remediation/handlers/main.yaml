@@ -1,0 +1,10 @@
+---
+- name: Reload SSH after remediation
+  ansible.builtin.systemd:
+    name: ssh
+    state: reloaded
+
+- name: Reload journald after remediation
+  ansible.builtin.systemd:
+    name: systemd-journald
+    state: reloaded

@@ -1,0 +1,127 @@
+---
+- name: Validate remediation actions
+  ansible.builtin.assert:
+    that:
+      - remediation_actions | length > 0
+      - remediation_actions | difference(['SSH-02', 'SSH-03', 'LOG-01']) | length == 0
+    fail_msg: "Only SSH-02, SSH-03 and LOG-01 are currently allow-listed."
+
+- name: Show remediation plan
+  ansible.builtin.debug:
+    msg:
+      - "Requested actions: {{ remediation_actions | join(', ') }}"
+      - "SSH changes require a validated administrator connection."
+      - "Backups will be stored in {{ remediation_backup_dir }}."
+  when: not apply_remediations | bool
+
+- name: Stop after showing plan unless explicitly approved
+  ansible.builtin.meta: end_host
+  when: not apply_remediations | bool
+
+- name: Create remediation backup directory
+  ansible.builtin.file:
+    path: "{{ remediation_backup_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+
+- name: Apply SSH remediation with rollback on validation failure
+  block:
+    - name: Check existing remediation drop-in
+      ansible.builtin.stat:
+        path: /etc/ssh/sshd_config.d/00-bootstrap-audit-remediation.conf
+      register: remediation_ssh_dropin
+
+    - name: Back up SSH configuration
+      ansible.builtin.copy:
+        src: /etc/ssh/sshd_config
+        dest: "{{ remediation_backup_dir }}/sshd_config.before"
+        remote_src: true
+        owner: root
+        group: root
+        mode: '0600'
+    - name: Back up existing remediation drop-in
+      ansible.builtin.copy:
+        src: /etc/ssh/sshd_config.d/00-bootstrap-audit-remediation.conf
+        dest: "{{ remediation_backup_dir }}/00-bootstrap-audit-remediation.conf.before"
+        remote_src: true
+        owner: root
+        group: root
+        mode: '0600'
+      when: remediation_ssh_dropin.stat.exists
+    - name: Apply SSH restrictions
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/00-bootstrap-audit-remediation.conf
+        owner: root
+        group: root
+        mode: '0644'
+        content: |
+          # Managed by Ubuntu Server Bootstrap remediation.
+          {% if 'SSH-02' in remediation_actions %}PermitRootLogin no
+          {% endif %}{% if 'SSH-03' in remediation_actions %}PasswordAuthentication no
+          AuthenticationMethods publickey
+          {% endif %}
+      notify: Reload SSH after remediation
+    - name: Validate effective SSH configuration
+      ansible.builtin.command: sshd -t
+      changed_when: false
+    - name: Flush SSH handler before access check
+      ansible.builtin.meta: flush_handlers
+    - name: Verify administrator connection
+      ansible.builtin.wait_for_connection:
+        timeout: 30
+        sleep: 2
+  rescue:
+    - name: Restore SSH configuration after failed remediation
+      ansible.builtin.copy:
+        src: "{{ remediation_backup_dir }}/sshd_config.before"
+        dest: /etc/ssh/sshd_config
+        remote_src: true
+        owner: root
+        group: root
+        mode: '0644'
+    - name: Restore or remove SSH remediation drop-in
+      ansible.builtin.copy:
+        src: "{{ remediation_backup_dir }}/00-bootstrap-audit-remediation.conf.before"
+        dest: /etc/ssh/sshd_config.d/00-bootstrap-audit-remediation.conf
+        remote_src: true
+        owner: root
+        group: root
+        mode: '0644'
+      when: remediation_ssh_dropin.stat.exists | default(false)
+    - name: Remove new SSH remediation drop-in
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config.d/00-bootstrap-audit-remediation.conf
+        state: absent
+      when: not remediation_ssh_dropin.stat.exists | default(false)
+    - name: Fail after SSH rollback
+      ansible.builtin.fail:
+        msg: "SSH remediation failed and the previous configuration was restored."
+  when: "'SSH-02' in remediation_actions or 'SSH-03' in remediation_actions"
+
+- name: Apply persistent journald remediation
+  block:
+    - name: Back up journald configuration
+      ansible.builtin.copy:
+        src: /etc/systemd/journald.conf
+        dest: "{{ remediation_backup_dir }}/journald.conf.before"
+        remote_src: true
+        owner: root
+        group: root
+        mode: '0600'
+    - name: Create persistent journal directory
+      ansible.builtin.file:
+        path: /var/log/journal
+        state: directory
+        owner: root
+        group: systemd-journal
+        mode: '2755'
+    - name: Set persistent journald storage
+      ansible.builtin.lineinfile:
+        path: /etc/systemd/journald.conf
+        regexp: '^#?Storage='
+        line: 'Storage=persistent'
+        insertafter: '^\[Journal\]'
+      notify: Reload journald after remediation
+  when: "'LOG-01' in remediation_actions"

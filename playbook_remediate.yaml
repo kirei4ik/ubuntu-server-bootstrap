@@ -1,0 +1,7 @@
+---
+- name: Apply explicitly approved security remediations
+  hosts: all
+  become: true
+  gather_facts: true
+  roles:
+    - remediation
