@@ -3,8 +3,117 @@
   ansible.builtin.assert:
     that:
       - remediation_actions | length > 0
-      - remediation_actions | difference(['SSH-02', 'SSH-03', 'LOG-01']) | length == 0
-    fail_msg: "Only SSH-02, SSH-03 and LOG-01 are currently allow-listed."
+      - remediation_actions | difference(['OS-03', 'OS-03-REBOOT', 'SSH-02', 'SSH-03', 'LOG-01', 'NET-08']) | length == 0
+      - "'OS-03-REBOOT' not in remediation_actions or 'OS-03' in remediation_actions"
+    fail_msg: "Allowed actions are OS-03, OS-03-REBOOT with OS-03, SSH-02, SSH-03, LOG-01 and NET-08."
+
+- name: Read public listeners for port remediation
+  ansible.builtin.shell: >-
+    ss -H -lntp |
+    awk '$4 ~ /^0\.0\.0\.0:/ || $4 ~ /^\[::\]:/ || $4 ~ /^\*:/ {print $4}' |
+    sed -E 's/^\[::\]:|^0\.0\.0\.0:|^\*://' |
+    sort -n | uniq
+  register: remediation_public_ports_detected
+  changed_when: false
+  failed_when: false
+  when: "'NET-08' in remediation_actions"
+
+- name: Prepare remediation backup directory for update settings
+  ansible.builtin.file:
+    path: "{{ remediation_backup_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+  when:
+    - apply_remediations | bool
+    - "'OS-03' in remediation_actions or 'OS-03-REBOOT' in remediation_actions"
+
+- name: Back up unattended-upgrades configuration before changes
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ remediation_backup_dir }}/{{ item | basename }}.before"
+    remote_src: true
+    owner: root
+    group: root
+    mode: '0600'
+  loop:
+    - /etc/apt/apt.conf.d/20auto-upgrades
+    - /etc/apt/apt.conf.d/51-bootstrap-unattended-upgrades
+  when:
+    - apply_remediations | bool
+    - "'OS-03' in remediation_actions or 'OS-03-REBOOT' in remediation_actions"
+  failed_when: false
+
+- name: Enable unattended security updates
+  block:
+    - name: Install unattended-upgrades
+      ansible.builtin.apt:
+        name: unattended-upgrades
+        state: present
+        update_cache: true
+
+    - name: Configure APT periodic updates
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        owner: root
+        group: root
+        mode: '0644'
+        content: |
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Download-Upgradeable-Packages "1";
+          APT::Periodic::AutocleanInterval "7";
+          APT::Periodic::Unattended-Upgrade "1";
+
+    - name: Configure security update policy
+      ansible.builtin.template:
+        src: 51-bootstrap-unattended-upgrades.conf.j2
+        dest: /etc/apt/apt.conf.d/51-bootstrap-unattended-upgrades
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Enable unattended-upgrades service
+      ansible.builtin.systemd:
+        name: unattended-upgrades
+        enabled: true
+        state: started
+        daemon_reload: true
+
+    - name: Enable APT upgrade timer
+      ansible.builtin.systemd:
+        name: apt-daily-upgrade.timer
+        enabled: true
+        state: started
+  when:
+    - apply_remediations | bool
+    - "'OS-03' in remediation_actions or 'OS-03-REBOOT' in remediation_actions"
+
+- name: Read Docker published ports
+  ansible.builtin.command: docker ps --format '{{'{{'}}.Ports{{'}}'}}'
+  register: remediation_docker_ports
+  changed_when: false
+  failed_when: false
+  when: "'NET-08' in remediation_actions"
+
+- name: Detect Coolify containers for public port review
+  ansible.builtin.shell: >-
+    docker ps -a --format '{{'{{'}}.Names{{'}}'}} {{'{{'}}.Image{{'}}'}}' 2>/dev/null |
+    awk 'tolower($0) ~ /coolify|coollabs/ {print}'
+  register: remediation_coolify
+  changed_when: false
+  failed_when: false
+  when: "'NET-08' in remediation_actions"
+
+- name: Show public port remediation details
+  ansible.builtin.debug:
+    msg:
+      - "Public listeners detected: {{ remediation_public_ports_detected.stdout_lines | default([]) | join(', ') | default('none', true) }}"
+      - "Coolify detected: {{ remediation_coolify.stdout_lines | default([]) | join('; ') | default('no', true) }}"
+      - "UFW will insert deny rules for explicitly selected remediation_public_ports."
+      - "Trusted source networks: {{ remediation_public_port_sources | default({}) | to_json }}"
+      - "Docker published ports may require removing the Compose ports mapping or binding to localhost/VPN."
+  when: "'NET-08' in remediation_actions"
 
 - name: Show remediation plan
   ansible.builtin.debug:
@@ -25,6 +134,50 @@
     owner: root
     group: root
     mode: '0700'
+
+- name: Validate selected public ports
+  ansible.builtin.assert:
+    that:
+      - remediation_public_ports | map('string') | difference(remediation_public_ports_detected.stdout_lines | default([])) | length == 0
+    fail_msg: >-
+      remediation_public_ports must contain only currently detected public ports:
+      {{ remediation_public_ports_detected.stdout_lines | default([]) | join(', ') }}.
+  when: "'NET-08' in remediation_actions"
+
+- name: Refuse to claim Docker-published ports are closed by UFW
+  ansible.builtin.assert:
+    that:
+      - remediation_docker_ports.stdout | regex_search(':' ~ (item | string) ~ '->') is none
+    fail_msg: >-
+      Port {{ item }} is published by Docker. Remove the host-port mapping or bind it
+      to localhost/VPN before applying the remediation; UFW alone may be bypassed.
+  loop: "{{ remediation_public_ports }}"
+  when: "'NET-08' in remediation_actions"
+
+- name: Insert UFW denies for selected public ports
+  community.general.ufw:
+    rule: deny
+    port: "{{ item }}"
+    proto: tcp
+    direction: in
+    insert: 1
+    comment: "Bootstrap audit: close unexpected public listener"
+  loop: "{{ remediation_public_ports }}"
+  when: "'NET-08' in remediation_actions"
+
+- name: Allow selected public ports from trusted networks
+  community.general.ufw:
+    rule: allow
+    from_ip: "{{ item.1 }}"
+    port: "{{ item.0.key }}"
+    proto: tcp
+    direction: in
+    insert: 1
+    comment: "Bootstrap audit: trusted internal source"
+  loop: "{{ remediation_public_port_sources | default({}) | dict2items | subelements('value') }}"
+  when:
+    - "'NET-08' in remediation_actions"
+    - remediation_public_port_sources | default({}) | length > 0
 
 - name: Apply SSH remediation with rollback on validation failure
   block:

@@ -11,6 +11,31 @@
 
 - name: ====== НАСТРОЙКА SSH ======
   block:
+    - name: Build effective SSH user allow-list
+      ansible.builtin.set_fact:
+        security_effective_allow_users: "{{ security.ssh.allow_users | default([]) | list }}"
+
+    - name: Add configured per-user SSH sources
+      ansible.builtin.set_fact:
+        security_effective_allow_users: "{{ security_effective_allow_users + [item.0.user ~ '@' ~ item.1] }}"
+      loop: "{{ security.ssh.user_access | default([]) | subelements('allow_from', skip_missing=True) }}"
+      loop_control:
+        label: "{{ item.0.user }}@{{ item.1 }}"
+
+    - name: Add bootstrap user source restrictions
+      ansible.builtin.set_fact:
+        security_effective_allow_users: "{{ security_effective_allow_users + [item.0.name ~ '@' ~ item.1] }}"
+      loop: "{{ bootstrap_users | default([]) | subelements('ssh_allow_from', skip_missing=True) }}"
+      loop_control:
+        label: "{{ item.0.name }}@{{ item.1 }}"
+
+    - name: Add unrestricted bootstrap users to SSH allow-list
+      ansible.builtin.set_fact:
+        security_effective_allow_users: "{{ security_effective_allow_users + [item.name] }}"
+      loop: "{{ bootstrap_users | default([]) | rejectattr('ssh_allow_from', 'defined') | list }}"
+      loop_control:
+        label: "{{ item.name }}"
+
     - name: Сделать бэкап текущего sshd_config
       copy:
         src: /etc/ssh/sshd_config
@@ -93,8 +118,8 @@
       lineinfile:
         path: /etc/ssh/sshd_config
         regexp: "^AllowUsers"
-        line: "AllowUsers {{ security.ssh.allow_users | join(' ') }}"
-        state: "{{ 'present' if security.ssh.allow_users | length > 0 else 'absent' }}"
+        line: "AllowUsers {{ security_effective_allow_users | unique | join(' ') }}"
+        state: "{{ 'present' if security_effective_allow_users | length > 0 else 'absent' }}"
         create: no
       notify: Reload SSH
 
@@ -220,6 +245,7 @@
         rule: allow
         port: "{{ item.port }}"
         proto: "{{ item.proto | default('tcp') }}"
+        from_ip: "{{ item.from_ip | default(omit) }}"
         comment: "{{ item.comment | default('') }}"
       with_items: "{{ bootstrap_firewall_rules | default(security.firewall.rules) }}"
       notify: Reload UFW

@@ -40,7 +40,7 @@
       ansible.builtin.debug:
         msg: >-
           {{ inventory_hostname }}:
-          PASS={{ audit_results | selectattr('status', 'equalto', 'PASS') | list | length }},
-          FAIL={{ audit_results | selectattr('status', 'equalto', 'FAIL') | list | length }},
-          WARNING={{ audit_results | selectattr('status', 'equalto', 'WARNING') | list | length }},
-          ERROR={{ audit_results | selectattr('status', 'equalto', 'ERROR') | list | length }}
+          ПРОЙДЕНО={{ audit_results | selectattr('status', 'equalto', 'PASS') | list | length }},
+          ОШИБКИ={{ audit_results | selectattr('status', 'equalto', 'FAIL') | list | length }},
+          ПРЕДУПРЕЖДЕНИЯ={{ audit_results | selectattr('status', 'equalto', 'WARNING') | list | length }},
+          СБОИ={{ audit_results | selectattr('status', 'equalto', 'ERROR') | list | length }}

@@ -4,10 +4,12 @@
     audit_facts:
       os_release: "{{ audit_os_release.stdout | default('') }}"
       security_updates: "{{ audit_updates.stdout_lines | default([]) }}"
-      update_time: "{{ audit_update_time.stdout | default('') }}"
+      auto_updates: "{{ audit_auto_updates.stdout | default('') }}"
+      time_sync: "{{ audit_time_sync.stdout | default('') }}"
       sshd: "{{ audit_sshd.stdout | default('') }}"
       ufw: "{{ audit_ufw.stdout | default('') }}"
       sockets: "{{ audit_sockets.stdout | default('') }}"
+      public_listeners: "{{ audit_public_listeners.stdout_lines | default([]) }}"
       packet_filter: "{{ audit_packet_filter.stdout | default('') }}"
       users: "{{ audit_users.stdout | default('') }}"
       uid0: "{{ audit_uid0.stdout_lines | default([]) }}"
@@ -19,31 +21,49 @@
       journald: "{{ audit_journald.stdout | default('') }}"
       journald_persistent: "{{ audit_journal_dir.stat.isdir | default(false) }}"
       docker: "{{ audit_docker.stdout | default('') }}"
+      coolify: "{{ audit_coolify.stdout_lines | default([]) }}"
       reboot_required: "{{ audit_reboot.stat.exists | default(false) }}"
+
+- name: Identify undocumented public listeners
+  ansible.builtin.set_fact:
+    audit_unexpected_public_listeners: >-
+      {{ audit_facts.public_listeners
+         | reject('search', audit_expected_port_pattern)
+         | list }}
+  vars:
+    audit_expected_ports: >-
+      {{ (bootstrap_firewall_rules | default(security.firewall.rules | default([])))
+         | map(attribute='port') | map('string') | list }}
+    audit_expected_port_pattern: >-
+      :({{ audit_expected_ports | join('|') }})(\s|$)
 
 - name: Evaluate checks
   ansible.builtin.set_fact:
-    audit_results: "{{ audit_results | default([]) + [item | combine({'status': result_status, 'actual': result_actual})] }}"
+    audit_results: "{{ audit_results | default([]) + [item | combine({'status': result_status | trim, 'actual': result_actual | trim})] }}"
   vars:
     result_status: >-
       {% if item.profiles is defined and item.profiles | intersect(audit_profiles) | length == 0 %}NOT_APPLICABLE
       {% elif item.id in audit_exceptions %}EXCEPTION
       {% elif item.key == 'os_release' and audit_os_release.rc != 0 %}ERROR
       {% elif item.key == 'security_updates' and audit_updates.rc != 0 %}ERROR
-      {% elif item.key == 'update_time' and audit_update_time.rc != 0 %}ERROR
+      {% elif item.key == 'auto_updates' and audit_auto_updates.rc != 0 %}ERROR
+      {% elif item.key == 'time_sync' and audit_time_sync.rc != 0 %}ERROR
       {% elif item.key in ['ssh_root', 'ssh_password', 'ssh_effective'] and audit_sshd.rc != 0 %}ERROR
       {% elif item.key == 'firewall' and audit_ufw.rc != 0 %}ERROR
       {% elif item.key == 'logrotate' and audit_logrotate.rc != 0 %}ERROR
       {% elif item.key == 'docker' and audit_docker.rc != 0 %}ERROR
       {% elif item.key == 'os_release' %}{{ 'PASS' if 'Ubuntu' in audit_facts.os_release else 'FAIL' }}
       {% elif item.key == 'security_updates' %}{{ 'PASS' if audit_facts.security_updates | length == 0 else 'WARNING' }}
-      {% elif item.key == 'update_time' %}{{ 'PASS' if 'enabled' in audit_facts.update_time and 'true' in audit_facts.update_time else 'WARNING' }}
+      {% elif item.key == 'auto_updates' %}{{ 'PASS' if 'enabled' in audit_facts.auto_updates and 'active' in audit_facts.auto_updates else 'WARNING' }}
+      {% elif item.key == 'time_sync' %}{{ 'PASS' if audit_facts.time_sync | trim | lower == 'yes' else 'WARNING' }}
       {% elif item.key == 'ssh_password' %}{{ 'PASS' if 'passwordauthentication no' in audit_facts.sshd | lower else 'FAIL' }}
       {% elif item.key == 'ssh_root' %}{{ 'PASS' if 'permitrootlogin no' in audit_facts.sshd | lower else 'FAIL' }}
       {% elif item.key == 'ssh_effective' %}{{ 'PASS' if audit_facts.sshd | length > 0 else 'ERROR' }}
       {% elif item.key == 'firewall' %}{{ 'PASS' if 'Status: active' in audit_facts.ufw else 'FAIL' }}
       {% elif item.key == 'packet_filter' %}{{ 'PASS' if audit_facts.packet_filter | length > 0 else 'ERROR' }}
       {% elif item.key == 'listening_ports' %}WARNING
+      {% elif item.key == 'public_listeners' %}{{ 'WARNING' if audit_unexpected_public_listeners | length > 0 else 'PASS' }}
+      {% elif item.key == 'coolify_direct_access' %}{{ 'WARNING' if audit_facts.coolify | length > 0 and (audit_facts.public_listeners | select('search', ':(8000|6001|6002)(\\s|$)') | list | length > 0) else 'PASS' }}
       {% elif item.key in ['users', 'interactive_users', 'sudoers'] %}WARNING
       {% elif item.key == 'authorized_keys' %}{{ 'PASS' if audit_facts.authorized_keys | length > 0 else 'WARNING' }}
       {% elif item.key == 'uid0' %}{{ 'PASS' if audit_facts.uid0 | length == 1 else 'FAIL' }}
@@ -68,6 +88,8 @@
       {% elif item.key in ['ssh_root', 'ssh_password', 'ssh_effective'] %}{{ audit_facts.sshd | regex_findall('(?im)^(?:port|permitrootlogin|passwordauthentication|allowusers|allowgroups) .*') | join('; ') | default('не получено') }}
       {% elif item.key in ['firewall', 'packet_filter'] %}{{ (audit_facts.ufw if item.key == 'firewall' else audit_facts.packet_filter) | truncate(500, true, '...') }}
       {% elif item.key in ['listening_ports'] %}{{ audit_facts.sockets | truncate(500, true, '...') }}
+      {% elif item.key == 'public_listeners' %}{{ audit_unexpected_public_listeners | join('; ') | default('нет неожиданных публичных listeners', true) | truncate(1000, true, '...') }}
+      {% elif item.key == 'coolify_direct_access' %}{{ audit_facts.coolify | join('; ') | default('Coolify не обнаружен', true) }}; direct_ports={{ audit_facts.public_listeners | select('search', ':(8000|6001|6002)(\\s|$)') | join('; ') | default('нет', true) }}
       {% elif item.key in ['users', 'interactive_users', 'sudoers'] %}{{ (audit_facts.users if item.key != 'sudoers' else audit_facts.sudoers) | truncate(500, true, '...') }}
       {% elif item.key == 'authorized_keys' %}{{ audit_facts.authorized_keys | default('ключи не найдены') }}
       {% elif item.key == 'uid0' %}{{ audit_facts.uid0 | join(', ') }}
@@ -78,7 +100,8 @@
       {% elif item.key == 'logrotate' %}{{ audit_logrotate.stderr | default(audit_logrotate.stdout) | truncate(500, true, '...') }}
       {% elif item.key in ['docker', 'docker_inventory', 'docker_socket', 'docker_mounts', 'docker_network', 'docker_ports', 'docker_users', 'docker_caps', 'docker_tags'] %}{{ audit_facts.docker | truncate(500, true, '...') }}
       {% elif item.key == 'netbird' %}{{ audit_netbird.stdout | default('NetBird недоступен') | truncate(500, true, '...') }}
-      {% elif item.key == 'update_time' %}{{ audit_facts.update_time | replace('\n', '; ') }}
+      {% elif item.key == 'auto_updates' %}{{ audit_facts.auto_updates | replace('\n', '; ') }}
+      {% elif item.key == 'time_sync' %}{{ audit_facts.time_sync | default('не получено') }}
       {% elif item.key == 'reboot' %}{{ 'требуется' if audit_facts.reboot_required else 'не требуется' }}
       {% else %}проверка выполнена, подробности отсутствуют{% endif %}
   loop: "{{ audit_standard.checks }}"
@@ -88,7 +111,7 @@
 - name: Write audit reports on the controller
   ansible.builtin.template:
     src: "{{ item.template }}"
-    dest: "{{ audit_output_dir }}/{{ inventory_hostname }}{{ item.suffix }}"
+    dest: "{{ audit_output_dir }}/{{ audit_report_basename | default(inventory_hostname) }}{{ item.suffix }}"
     mode: '0600'
   delegate_to: localhost
   become: false

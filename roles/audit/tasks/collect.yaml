@@ -24,12 +24,18 @@
   changed_when: false
   failed_when: false
 
-- name: Read automatic updates and time synchronization
+- name: Read automatic update status
   ansible.builtin.shell: |
     systemctl is-enabled unattended-upgrades 2>&1
-    printf '\n--NTP--\n'
-    timedatectl show -p NTPSynchronized --value 2>&1
-  register: audit_update_time
+    printf '\n--ACTIVE--\n'
+    systemctl is-active unattended-upgrades 2>&1
+  register: audit_auto_updates
+  changed_when: false
+  failed_when: false
+
+- name: Read time synchronization status
+  ansible.builtin.command: timedatectl show -p NTPSynchronized --value
+  register: audit_time_sync
   changed_when: false
   failed_when: false
 
@@ -57,6 +63,14 @@
   changed_when: false
   failed_when: false
 
+- name: Read publicly bound listening sockets
+  ansible.builtin.shell: >-
+    ss -H -lntp |
+    awk '$4 ~ /^0\.0\.0\.0:/ || $4 ~ /^\[::\]:/ || $4 ~ /^\*:/ {print}'
+  register: audit_public_listeners
+  changed_when: false
+  failed_when: false
+
 - name: Read users and privileged groups
   ansible.builtin.shell: |
     getent passwd; printf '\n--GROUPS--\n'; getent group sudo; getent group adm; getent group docker
@@ -65,7 +79,8 @@
   failed_when: false
 
 - name: Read UID 0 accounts
-  ansible.builtin.shell: awk -F: '$3 == 0 {print $1}' /etc/passwd
+  ansible.builtin.shell: |
+    awk -F: '$3 == 0 {print $1}' /etc/passwd
   register: audit_uid0
   changed_when: false
   failed_when: false
@@ -130,6 +145,14 @@
     printf '\n--INSPECT--\n'
     docker ps -aq | xargs -r docker inspect --format '{{'{{'}}.Name{{'}}'}} privileged={{'{{'}}.HostConfig.Privileged{{'}}'}} network={{'{{'}}.HostConfig.NetworkMode{{'}}'}} mounts={{'{{'}}json .Mounts{{'}}'}} ports={{'{{'}}json .NetworkSettings.Ports{{'}}'}} caps={{'{{'}}json .HostConfig.CapAdd{{'}}'}} user={{'{{'}}.Config.User{{'}}'}}' 2>&1
   register: audit_docker
+  changed_when: false
+  failed_when: false
+
+- name: Detect Coolify containers
+  ansible.builtin.shell: >-
+    docker ps -a --format '{{'{{'}}.Names{{'}}'}} {{'{{'}}.Image{{'}}'}}' 2>/dev/null |
+    awk 'tolower($0) ~ /coolify|coollabs/ {print}'
+  register: audit_coolify
   changed_when: false
   failed_when: false
 

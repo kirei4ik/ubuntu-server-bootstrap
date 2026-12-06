@@ -1,15 +1,16 @@
-# Security audit: {{ inventory_hostname }}
+# Отчёт аудита безопасности: {{ inventory_hostname }}
 
-- Checked: {{ ansible_date_time.iso8601 }}
-- Profiles: {{ audit_profiles | join(', ') }}
+- Проверено: {{ ansible_date_time.iso8601 }}
+- Профили: {{ audit_profiles | join(', ') }}
 
 {% for result in audit_results | default([]) %}
-### [{{ result.status }}] {{ result.id }} — {{ result.name }}
+{% set status_labels = {'PASS': 'ПРОЙДЕНО', 'FAIL': 'ОШИБКА', 'WARNING': 'ПРЕДУПРЕЖДЕНИЕ', 'ERROR': 'СБОЙ', 'NOT_APPLICABLE': 'НЕ ПРИМЕНИМО', 'EXCEPTION': 'ИСКЛЮЧЕНИЕ'} %}
+### [{{ status_labels.get(result.status, result.status) }}] {{ result.id }} — {{ result.name }}
 
-- Actual: {{ result.actual | replace('\n', ' ') }}
-- Requirement: {{ result.expected }}
-- Risk: {{ result.risk }}
-- Recommendation: {{ result.recommendation }}
-- Automatic fix: {{ 'yes' if result.autofix else 'no' }}
+- Фактическое состояние: {{ result.actual | replace('\n', ' ') }}
+- Требование: {{ result.expected }}
+- Риск: {{ result.risk }}
+- Рекомендация: {{ result.recommendation }}
+- Автоматическое исправление: {{ 'да' if result.autofix else 'нет' }}
 
 {% endfor %}
