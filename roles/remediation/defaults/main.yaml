@@ -1,0 +1,6 @@
+---
+remediation_actions: []
+apply_remediations: false
+remediation_backup_dir: /var/backups/ubuntu-bootstrap
+remediation_public_ports: []
+remediation_public_port_sources: {}

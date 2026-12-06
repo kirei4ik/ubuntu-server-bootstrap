@@ -1,0 +1,7 @@
+---
+audit_output_dir: "{{ playbook_dir }}/reports"
+audit_profiles:
+  - base
+audit_exceptions: []
+audit_standard:
+  checks: []

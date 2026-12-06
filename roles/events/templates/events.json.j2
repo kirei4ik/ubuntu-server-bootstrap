@@ -1,0 +1,17 @@
+{{ {
+  'server': inventory_hostname,
+  'since': events_since,
+  'generated_at': ansible_date_time.iso8601,
+  'authentication': events_auth_redacted.split('\n'),
+  'audit': events_audit_redacted.split('\n'),
+  'fail2ban': events_fail2ban.stdout_lines | default([]),
+  'sudo': events_sudo_redacted.split('\n'),
+  'docker': events_docker_redacted.split('\n'),
+  'errors': {
+    'authentication': events_auth.rc != 0,
+    'audit': events_audit.rc != 0,
+    'fail2ban': events_fail2ban.rc != 0,
+    'sudo': events_sudo.rc != 0,
+    'docker': events_docker.rc != 0
+  }
+} | to_nice_json }}

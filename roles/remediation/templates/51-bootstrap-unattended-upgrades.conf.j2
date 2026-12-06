@@ -1,0 +1,8 @@
+// Managed by Ubuntu Server Bootstrap remediation.
+Unattended-Upgrade::Allowed-Origins {
+        "Ubuntu:{{ ansible_distribution_release }}-security";
+};
+Unattended-Upgrade::Automatic-Reboot "{{ 'true' if 'OS-03-REBOOT' in remediation_actions else 'false' }}";
+Unattended-Upgrade::Automatic-Reboot-Time "03:00";
+Unattended-Upgrade::MinimalSteps "true";
+Unattended-Upgrade::Remove-Unused-Dependencies "true";

@@ -1,0 +1,14 @@
+---
+profiles:
+  base:
+    description: Базовые требования к серверу Ubuntu.
+  docker:
+    description: Сервер с контейнерами Docker.
+  public-web:
+    description: Публично доступные веб-приложения.
+  vpn-only:
+    description: Административный доступ выполняется через NetBird.
+  coolify:
+    description: Сервер управляется через Coolify.
+  n8n:
+    description: Сервер с интеграциями n8n.

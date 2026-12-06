@@ -1,0 +1,35 @@
+---
+- name: Collect service facts
+  ansible.builtin.service_facts:
+
+- name: Check protection services and rules
+  ansible.builtin.shell: |
+    for service in fail2ban auditd apparmor ossec ossec-hids falco; do
+      printf '%s=%s\n' "$service" "$(systemctl is-active "$service" 2>/dev/null || true)"
+    done
+    printf '%s\n' '--FAIL2BAN--'
+    fail2ban-client status 2>&1
+    printf '%s\n' '--AUDITD--'
+    auditctl -s 2>&1
+    printf '%s\n' '--APPARMOR--'
+    aa-status 2>&1
+  register: protection_status
+  changed_when: false
+  failed_when: false
+
+- name: Check NetBird and Docker availability
+  ansible.builtin.shell: |
+    netbird status --json 2>&1
+    printf '%s\n' '--DOCKER--'
+    docker info --format '{{'{{'}}json .{{'}}'}}' 2>&1
+  register: protection_integrations
+  changed_when: false
+  failed_when: false
+
+- name: Write protection status report on the controller
+  ansible.builtin.copy:
+    content: "{{ {'server': inventory_hostname, 'checked_at': ansible_date_time.iso8601, 'status': protection_status.stdout_lines | default([]), 'integrations': protection_integrations.stdout_lines | default([]), 'collection_errors': protection_status.rc != 0 or protection_integrations.rc != 0} | to_nice_json }}\n"
+    dest: "{{ protection_output_dir }}/{{ inventory_hostname }}-protection.json"
+    mode: '0600'
+  delegate_to: localhost
+  become: false

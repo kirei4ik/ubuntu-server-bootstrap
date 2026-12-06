@@ -1,0 +1,34 @@
+# Security events: {{ inventory_hostname }}
+
+- Since: {{ events_since }}
+- Generated: {{ ansible_date_time.iso8601 }}
+
+## Authentication and SSH
+
+```text
+{{ events_auth_redacted | default('Unable to collect') }}
+```
+
+## Auditd
+
+```text
+{{ events_audit_redacted | default('Unable to collect') }}
+```
+
+## Fail2Ban
+
+```text
+{{ events_fail2ban.stdout | default('Unable to collect') }}
+```
+
+## Privileged commands
+
+```text
+{{ events_sudo_redacted | default('Unable to collect') }}
+```
+
+## Docker events
+
+```text
+{{ events_docker_redacted | default('Unable to collect') }}
+```

@@ -1,0 +1,51 @@
+---
+- name: Collect recent authentication events
+  ansible.builtin.shell: |
+    journalctl --since "{{ events_since }}" -u ssh --no-pager 2>&1
+    printf '\n--FAILED--\n'
+    journalctl --since "{{ events_since }}" SYSLOG_IDENTIFIER=sshd PRIORITY=4..7 --no-pager 2>&1
+  register: events_auth
+  changed_when: false
+  failed_when: false
+
+- name: Collect audit events
+  ansible.builtin.shell: ausearch --start recent -m USER_LOGIN,USER_AUTH,EXECVE 2>&1
+  register: events_audit
+  changed_when: false
+  failed_when: false
+
+- name: Collect Fail2Ban activity
+  ansible.builtin.command: fail2ban-client status
+  register: events_fail2ban
+  changed_when: false
+  failed_when: false
+
+- name: Collect recent privileged commands
+  ansible.builtin.shell: journalctl --since "{{ events_since }}" _COMM=sudo --no-pager 2>&1
+  register: events_sudo
+  changed_when: false
+  failed_when: false
+
+- name: Collect Docker events when Docker is available
+  ansible.builtin.command: docker events --since 24h --until 0s --format '{{'{{'}}json .{{'}}'}}'
+  register: events_docker
+  changed_when: false
+  failed_when: false
+
+- name: Redact common secret fields from report material
+  ansible.builtin.set_fact:
+    events_auth_redacted: "{{ events_auth.stdout | regex_replace('(?i)(authorization|cookie|password|token|secret)([=: ]+)[^\\r\\n]+', '\\1\\2[REDACTED]') }}"
+    events_audit_redacted: "{{ events_audit.stdout | regex_replace('(?i)(authorization|cookie|password|token|secret)([=: ]+)[^\\r\\n]+', '\\1\\2[REDACTED]') }}"
+    events_sudo_redacted: "{{ events_sudo.stdout | regex_replace('(?i)(authorization|cookie|password|token|secret)([=: ]+)[^\\r\\n]+', '\\1\\2[REDACTED]') }}"
+    events_docker_redacted: "{{ events_docker.stdout | regex_replace('(?i)(authorization|cookie|password|token|secret)([=: ]+)[^\\r\\n]+', '\\1\\2[REDACTED]') }}"
+
+- name: Write event analysis reports on the controller
+  ansible.builtin.template:
+    src: "{{ item.template }}"
+    dest: "{{ events_output_dir }}/{{ inventory_hostname }}{{ item.suffix }}"
+    mode: '0600'
+  delegate_to: localhost
+  become: false
+  loop:
+    - {template: events.md.j2, suffix: -events.md}
+    - {template: events.json.j2, suffix: -events.json}

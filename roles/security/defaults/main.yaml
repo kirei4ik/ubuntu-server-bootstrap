@@ -44,6 +44,7 @@ security:
     # Разрешенные пользователи (пусто = все)
     allow_users: []
     allow_groups: []
+    user_access: []
     
     # Директория для хост-ключей
     host_key_dir: "/etc/ssh"

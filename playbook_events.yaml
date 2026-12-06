@@ -1,0 +1,7 @@
+---
+- name: Read-only security event analysis
+  hosts: all
+  become: true
+  gather_facts: true
+  roles:
+    - events

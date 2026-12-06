@@ -1,0 +1,2 @@
+---
+protection_output_dir: "{{ playbook_dir }}/reports"

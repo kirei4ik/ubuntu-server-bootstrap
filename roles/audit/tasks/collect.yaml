@@ -1,0 +1,168 @@
+---
+- name: Collect package and service facts
+  ansible.builtin.package_facts:
+    manager: auto
+
+- name: Collect service facts
+  ansible.builtin.service_facts:
+
+- name: Read operating system release
+  ansible.builtin.command: cat /etc/os-release
+  register: audit_os_release
+  changed_when: false
+  failed_when: false
+
+- name: Read kernel
+  ansible.builtin.command: uname -r
+  register: audit_kernel
+  changed_when: false
+  failed_when: false
+
+- name: Check available security updates
+  ansible.builtin.shell: apt-get -s upgrade 2>/dev/null | awk '/^Inst / {print}'
+  register: audit_updates
+  changed_when: false
+  failed_when: false
+
+- name: Read automatic update status
+  ansible.builtin.shell: |
+    systemctl is-enabled unattended-upgrades 2>&1
+    printf '\n--ACTIVE--\n'
+    systemctl is-active unattended-upgrades 2>&1
+  register: audit_auto_updates
+  changed_when: false
+  failed_when: false
+
+- name: Read time synchronization status
+  ansible.builtin.command: timedatectl show -p NTPSynchronized --value
+  register: audit_time_sync
+  changed_when: false
+  failed_when: false
+
+- name: Read effective SSH configuration
+  ansible.builtin.command: sshd -T
+  register: audit_sshd
+  changed_when: false
+  failed_when: false
+
+- name: Read firewall state
+  ansible.builtin.command: ufw status verbose
+  register: audit_ufw
+  changed_when: false
+  failed_when: false
+
+- name: Read packet filter rules
+  ansible.builtin.shell: iptables -S 2>/dev/null || nft list ruleset 2>/dev/null
+  register: audit_packet_filter
+  changed_when: false
+  failed_when: false
+
+- name: Read listening sockets
+  ansible.builtin.command: ss -lntup
+  register: audit_sockets
+  changed_when: false
+  failed_when: false
+
+- name: Read publicly bound listening sockets
+  ansible.builtin.shell: >-
+    ss -H -lntp |
+    awk '$4 ~ /^0\.0\.0\.0:/ || $4 ~ /^\[::\]:/ || $4 ~ /^\*:/ {print}'
+  register: audit_public_listeners
+  changed_when: false
+  failed_when: false
+
+- name: Read users and privileged groups
+  ansible.builtin.shell: |
+    getent passwd; printf '\n--GROUPS--\n'; getent group sudo; getent group adm; getent group docker
+  register: audit_users
+  changed_when: false
+  failed_when: false
+
+- name: Read UID 0 accounts
+  ansible.builtin.shell: |
+    awk -F: '$3 == 0 {print $1}' /etc/passwd
+  register: audit_uid0
+  changed_when: false
+  failed_when: false
+
+- name: Read sudo configuration
+  ansible.builtin.shell: grep -RhsE '^[[:space:]]*[^#].*(ALL|NOPASSWD)' /etc/sudoers /etc/sudoers.d 2>/dev/null
+  register: audit_sudoers
+  changed_when: false
+  failed_when: false
+
+- name: Read authorized SSH key metadata
+  ansible.builtin.shell: |
+    find /root /home -path '*/.ssh/authorized_keys' -type f -print 2>/dev/null |
+    while IFS= read -r file; do printf '%s %s\n' "$file" "$(wc -l < "$file")"; done
+  register: audit_authorized_keys
+  changed_when: false
+  failed_when: false
+
+- name: Read security services
+  ansible.builtin.shell: |
+    for service in fail2ban auditd apparmor ossec ossec-hids falco; do
+      printf '%s=%s\n' "$service" "$(systemctl is-active "$service" 2>/dev/null || true)"
+    done
+  register: audit_security_services
+  changed_when: false
+  failed_when: false
+
+- name: Read auditd rules and status
+  ansible.builtin.shell: |
+    auditctl -l 2>&1; printf '\n--STATUS--\n'; auditctl -s 2>&1
+  register: audit_auditd
+  changed_when: false
+  failed_when: false
+
+- name: Read AppArmor status
+  ansible.builtin.command: aa-status
+  register: audit_apparmor
+  changed_when: false
+  failed_when: false
+
+- name: Read journald state and usage
+  ansible.builtin.shell: |
+    systemctl is-active systemd-journald 2>&1; printf '\n--USAGE--\n'; journalctl --disk-usage 2>&1
+  register: audit_journald
+  changed_when: false
+  failed_when: false
+
+- name: Check persistent journald directory
+  ansible.builtin.stat:
+    path: /var/log/journal
+  register: audit_journal_dir
+
+- name: Validate log rotation configuration
+  ansible.builtin.command: logrotate -d /etc/logrotate.conf
+  register: audit_logrotate
+  changed_when: false
+  failed_when: false
+
+- name: Read Docker inventory and risky settings
+  ansible.builtin.shell: |
+    docker ps -a --format '{{'{{'}}.ID{{'}}'}} {{'{{'}}.Image{{'}}'}} {{'{{'}}.Names{{'}}'}}' 2>&1
+    printf '\n--INSPECT--\n'
+    docker ps -aq | xargs -r docker inspect --format '{{'{{'}}.Name{{'}}'}} privileged={{'{{'}}.HostConfig.Privileged{{'}}'}} network={{'{{'}}.HostConfig.NetworkMode{{'}}'}} mounts={{'{{'}}json .Mounts{{'}}'}} ports={{'{{'}}json .NetworkSettings.Ports{{'}}'}} caps={{'{{'}}json .HostConfig.CapAdd{{'}}'}} user={{'{{'}}.Config.User{{'}}'}}' 2>&1
+  register: audit_docker
+  changed_when: false
+  failed_when: false
+
+- name: Detect Coolify containers
+  ansible.builtin.shell: >-
+    docker ps -a --format '{{'{{'}}.Names{{'}}'}} {{'{{'}}.Image{{'}}'}}' 2>/dev/null |
+    awk 'tolower($0) ~ /coolify|coollabs/ {print}'
+  register: audit_coolify
+  changed_when: false
+  failed_when: false
+
+- name: Read NetBird state
+  ansible.builtin.command: netbird status --json
+  register: audit_netbird
+  changed_when: false
+  failed_when: false
+
+- name: Read reboot requirement
+  ansible.builtin.stat:
+    path: /var/run/reboot-required
+  register: audit_reboot

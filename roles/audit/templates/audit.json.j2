@@ -1,0 +1,6 @@
+{{ {
+  'server': inventory_hostname,
+  'checked_at': ansible_date_time.iso8601,
+  'profiles': audit_profiles,
+  'results': audit_results | default([])
+} | to_nice_json }}

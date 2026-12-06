@@ -1,0 +1,6 @@
+---
+- name: Collect read-only audit data
+  ansible.builtin.include_tasks: collect.yaml
+
+- name: Evaluate security standard
+  ansible.builtin.include_tasks: evaluate.yaml

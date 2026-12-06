@@ -192,7 +192,7 @@
         user: "{{ item.name }}"
         state: present
         key: "{{ item.ssh_key }}"
-        exclusive: yes
+        exclusive: "{{ common.authorized_keys_exclusive | default(false) }}"
       loop: "{{ bootstrap_users | default(common.users | default([])) }}"
       when:
         - item.ssh_key is defined

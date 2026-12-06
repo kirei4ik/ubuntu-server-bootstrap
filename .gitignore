@@ -25,3 +25,6 @@ maintenance-inventory.yaml
 
 # Temporary bootstrap files
 ubuntu-bootstrap.*
+
+# Audit output may contain infrastructure metadata
+reports/

@@ -1,0 +1,280 @@
+---
+- name: Validate remediation actions
+  ansible.builtin.assert:
+    that:
+      - remediation_actions | length > 0
+      - remediation_actions | difference(['OS-03', 'OS-03-REBOOT', 'SSH-02', 'SSH-03', 'LOG-01', 'NET-08']) | length == 0
+      - "'OS-03-REBOOT' not in remediation_actions or 'OS-03' in remediation_actions"
+    fail_msg: "Allowed actions are OS-03, OS-03-REBOOT with OS-03, SSH-02, SSH-03, LOG-01 and NET-08."
+
+- name: Read public listeners for port remediation
+  ansible.builtin.shell: >-
+    ss -H -lntp |
+    awk '$4 ~ /^0\.0\.0\.0:/ || $4 ~ /^\[::\]:/ || $4 ~ /^\*:/ {print $4}' |
+    sed -E 's/^\[::\]:|^0\.0\.0\.0:|^\*://' |
+    sort -n | uniq
+  register: remediation_public_ports_detected
+  changed_when: false
+  failed_when: false
+  when: "'NET-08' in remediation_actions"
+
+- name: Prepare remediation backup directory for update settings
+  ansible.builtin.file:
+    path: "{{ remediation_backup_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+  when:
+    - apply_remediations | bool
+    - "'OS-03' in remediation_actions or 'OS-03-REBOOT' in remediation_actions"
+
+- name: Back up unattended-upgrades configuration before changes
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "{{ remediation_backup_dir }}/{{ item | basename }}.before"
+    remote_src: true
+    owner: root
+    group: root
+    mode: '0600'
+  loop:
+    - /etc/apt/apt.conf.d/20auto-upgrades
+    - /etc/apt/apt.conf.d/51-bootstrap-unattended-upgrades
+  when:
+    - apply_remediations | bool
+    - "'OS-03' in remediation_actions or 'OS-03-REBOOT' in remediation_actions"
+  failed_when: false
+
+- name: Enable unattended security updates
+  block:
+    - name: Install unattended-upgrades
+      ansible.builtin.apt:
+        name: unattended-upgrades
+        state: present
+        update_cache: true
+
+    - name: Configure APT periodic updates
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        owner: root
+        group: root
+        mode: '0644'
+        content: |
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Download-Upgradeable-Packages "1";
+          APT::Periodic::AutocleanInterval "7";
+          APT::Periodic::Unattended-Upgrade "1";
+
+    - name: Configure security update policy
+      ansible.builtin.template:
+        src: 51-bootstrap-unattended-upgrades.conf.j2
+        dest: /etc/apt/apt.conf.d/51-bootstrap-unattended-upgrades
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Enable unattended-upgrades service
+      ansible.builtin.systemd:
+        name: unattended-upgrades
+        enabled: true
+        state: started
+        daemon_reload: true
+
+    - name: Enable APT upgrade timer
+      ansible.builtin.systemd:
+        name: apt-daily-upgrade.timer
+        enabled: true
+        state: started
+  when:
+    - apply_remediations | bool
+    - "'OS-03' in remediation_actions or 'OS-03-REBOOT' in remediation_actions"
+
+- name: Read Docker published ports
+  ansible.builtin.command: docker ps --format '{{'{{'}}.Ports{{'}}'}}'
+  register: remediation_docker_ports
+  changed_when: false
+  failed_when: false
+  when: "'NET-08' in remediation_actions"
+
+- name: Detect Coolify containers for public port review
+  ansible.builtin.shell: >-
+    docker ps -a --format '{{'{{'}}.Names{{'}}'}} {{'{{'}}.Image{{'}}'}}' 2>/dev/null |
+    awk 'tolower($0) ~ /coolify|coollabs/ {print}'
+  register: remediation_coolify
+  changed_when: false
+  failed_when: false
+  when: "'NET-08' in remediation_actions"
+
+- name: Show public port remediation details
+  ansible.builtin.debug:
+    msg:
+      - "Public listeners detected: {{ remediation_public_ports_detected.stdout_lines | default([]) | join(', ') | default('none', true) }}"
+      - "Coolify detected: {{ remediation_coolify.stdout_lines | default([]) | join('; ') | default('no', true) }}"
+      - "UFW will insert deny rules for explicitly selected remediation_public_ports."
+      - "Trusted source networks: {{ remediation_public_port_sources | default({}) | to_json }}"
+      - "Docker published ports may require removing the Compose ports mapping or binding to localhost/VPN."
+  when: "'NET-08' in remediation_actions"
+
+- name: Show remediation plan
+  ansible.builtin.debug:
+    msg:
+      - "Requested actions: {{ remediation_actions | join(', ') }}"
+      - "SSH changes require a validated administrator connection."
+      - "Backups will be stored in {{ remediation_backup_dir }}."
+  when: not apply_remediations | bool
+
+- name: Stop after showing plan unless explicitly approved
+  ansible.builtin.meta: end_host
+  when: not apply_remediations | bool
+
+- name: Create remediation backup directory
+  ansible.builtin.file:
+    path: "{{ remediation_backup_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+
+- name: Validate selected public ports
+  ansible.builtin.assert:
+    that:
+      - remediation_public_ports | map('string') | difference(remediation_public_ports_detected.stdout_lines | default([])) | length == 0
+    fail_msg: >-
+      remediation_public_ports must contain only currently detected public ports:
+      {{ remediation_public_ports_detected.stdout_lines | default([]) | join(', ') }}.
+  when: "'NET-08' in remediation_actions"
+
+- name: Refuse to claim Docker-published ports are closed by UFW
+  ansible.builtin.assert:
+    that:
+      - remediation_docker_ports.stdout | regex_search(':' ~ (item | string) ~ '->') is none
+    fail_msg: >-
+      Port {{ item }} is published by Docker. Remove the host-port mapping or bind it
+      to localhost/VPN before applying the remediation; UFW alone may be bypassed.
+  loop: "{{ remediation_public_ports }}"
+  when: "'NET-08' in remediation_actions"
+
+- name: Insert UFW denies for selected public ports
+  community.general.ufw:
+    rule: deny
+    port: "{{ item }}"
+    proto: tcp
+    direction: in
+    insert: 1
+    comment: "Bootstrap audit: close unexpected public listener"
+  loop: "{{ remediation_public_ports }}"
+  when: "'NET-08' in remediation_actions"
+
+- name: Allow selected public ports from trusted networks
+  community.general.ufw:
+    rule: allow
+    from_ip: "{{ item.1 }}"
+    port: "{{ item.0.key }}"
+    proto: tcp
+    direction: in
+    insert: 1
+    comment: "Bootstrap audit: trusted internal source"
+  loop: "{{ remediation_public_port_sources | default({}) | dict2items | subelements('value') }}"
+  when:
+    - "'NET-08' in remediation_actions"
+    - remediation_public_port_sources | default({}) | length > 0
+
+- name: Apply SSH remediation with rollback on validation failure
+  block:
+    - name: Check existing remediation drop-in
+      ansible.builtin.stat:
+        path: /etc/ssh/sshd_config.d/00-bootstrap-audit-remediation.conf
+      register: remediation_ssh_dropin
+
+    - name: Back up SSH configuration
+      ansible.builtin.copy:
+        src: /etc/ssh/sshd_config
+        dest: "{{ remediation_backup_dir }}/sshd_config.before"
+        remote_src: true
+        owner: root
+        group: root
+        mode: '0600'
+    - name: Back up existing remediation drop-in
+      ansible.builtin.copy:
+        src: /etc/ssh/sshd_config.d/00-bootstrap-audit-remediation.conf
+        dest: "{{ remediation_backup_dir }}/00-bootstrap-audit-remediation.conf.before"
+        remote_src: true
+        owner: root
+        group: root
+        mode: '0600'
+      when: remediation_ssh_dropin.stat.exists
+    - name: Apply SSH restrictions
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/00-bootstrap-audit-remediation.conf
+        owner: root
+        group: root
+        mode: '0644'
+        content: |
+          # Managed by Ubuntu Server Bootstrap remediation.
+          {% if 'SSH-02' in remediation_actions %}PermitRootLogin no
+          {% endif %}{% if 'SSH-03' in remediation_actions %}PasswordAuthentication no
+          AuthenticationMethods publickey
+          {% endif %}
+      notify: Reload SSH after remediation
+    - name: Validate effective SSH configuration
+      ansible.builtin.command: sshd -t
+      changed_when: false
+    - name: Flush SSH handler before access check
+      ansible.builtin.meta: flush_handlers
+    - name: Verify administrator connection
+      ansible.builtin.wait_for_connection:
+        timeout: 30
+        sleep: 2
+  rescue:
+    - name: Restore SSH configuration after failed remediation
+      ansible.builtin.copy:
+        src: "{{ remediation_backup_dir }}/sshd_config.before"
+        dest: /etc/ssh/sshd_config
+        remote_src: true
+        owner: root
+        group: root
+        mode: '0644'
+    - name: Restore or remove SSH remediation drop-in
+      ansible.builtin.copy:
+        src: "{{ remediation_backup_dir }}/00-bootstrap-audit-remediation.conf.before"
+        dest: /etc/ssh/sshd_config.d/00-bootstrap-audit-remediation.conf
+        remote_src: true
+        owner: root
+        group: root
+        mode: '0644'
+      when: remediation_ssh_dropin.stat.exists | default(false)
+    - name: Remove new SSH remediation drop-in
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config.d/00-bootstrap-audit-remediation.conf
+        state: absent
+      when: not remediation_ssh_dropin.stat.exists | default(false)
+    - name: Fail after SSH rollback
+      ansible.builtin.fail:
+        msg: "SSH remediation failed and the previous configuration was restored."
+  when: "'SSH-02' in remediation_actions or 'SSH-03' in remediation_actions"
+
+- name: Apply persistent journald remediation
+  block:
+    - name: Back up journald configuration
+      ansible.builtin.copy:
+        src: /etc/systemd/journald.conf
+        dest: "{{ remediation_backup_dir }}/journald.conf.before"
+        remote_src: true
+        owner: root
+        group: root
+        mode: '0600'
+    - name: Create persistent journal directory
+      ansible.builtin.file:
+        path: /var/log/journal
+        state: directory
+        owner: root
+        group: systemd-journal
+        mode: '2755'
+    - name: Set persistent journald storage
+      ansible.builtin.lineinfile:
+        path: /etc/systemd/journald.conf
+        regexp: '^#?Storage='
+        line: 'Storage=persistent'
+        insertafter: '^\[Journal\]'
+      notify: Reload journald after remediation
+  when: "'LOG-01' in remediation_actions"
