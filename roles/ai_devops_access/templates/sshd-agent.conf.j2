@@ -1,0 +1,16 @@
+# Candidate policy; install only after integration and VM tests.
+Match User ai-devops
+    AuthenticationMethods publickey
+    PubkeyAuthentication yes
+    PasswordAuthentication no
+    KbdInteractiveAuthentication no
+    AuthorizedKeysFile /etc/ai-devops/authorized_keys
+    AuthorizedKeysCommand none
+    TrustedUserCAKeys none
+    ForceCommand /usr/local/libexec/ai-devops/dispatcher.py
+    DisableForwarding yes
+    PermitTunnel no
+    PermitTTY no
+    PermitUserRC no
+    PermitUserEnvironment no
+Match all
