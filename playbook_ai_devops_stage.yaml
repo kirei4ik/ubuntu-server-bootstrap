@@ -1,0 +1,8 @@
+---
+- name: Stage AI DevOps access components without activating access
+  hosts: all
+  become: true
+  gather_facts: false
+  serial: 1
+  roles:
+    - ai_devops_access
