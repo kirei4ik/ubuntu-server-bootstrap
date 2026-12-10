@@ -1,0 +1,58 @@
+---
+# Staging only: no SSH policy is activated by this role yet.
+- name: Validate opt-in configuration on controller
+  ansible.builtin.command:
+    argv:
+      - python3
+      - "{{ role_path }}/files/validate_identities.py"
+    stdin: "{{ ai_devops_identities | to_json }}"
+  delegate_to: localhost
+  become: false
+  check_mode: false
+  changed_when: false
+  register: ai_devops_rendered_keys
+  no_log: true
+  when: ai_devops_enabled | bool
+
+- name: Check whether reserved account already exists
+  ansible.builtin.command: getent passwd ai-devops
+  register: ai_devops_existing_account
+  changed_when: false
+  failed_when: ai_devops_existing_account.rc not in [0, 2]
+  check_mode: false
+  when: ai_devops_enabled | bool
+
+- name: Refuse to stage over an existing account
+  ansible.builtin.assert:
+    that:
+      - ai_devops_existing_account.rc == 2
+    fail_msg: Existing ai-devops account requires manual review; staging does not modify it.
+  when: ai_devops_enabled | bool
+
+- name: Stage diagnostic components without enabling SSH
+  when: ai_devops_enabled | bool
+  block:
+    - name: Create protected staging directory
+      ansible.builtin.file:
+        path: /etc/ai-devops-staging
+        state: directory
+        owner: root
+        group: root
+        mode: '0700'
+    - name: Stage validated keys outside authorized key search paths
+      ansible.builtin.copy:
+        content: "{{ ai_devops_rendered_keys.stdout }}\n"
+        dest: /etc/ai-devops-staging/authorized_keys
+        owner: root
+        group: root
+        mode: '0600'
+      no_log: true
+      when: not ansible_check_mode
+    - name: Stage dispatcher
+      ansible.builtin.copy:
+        src: dispatcher.py
+        dest: /etc/ai-devops-staging/dispatcher.py
+        owner: root
+        group: root
+        mode: '0700'
+      when: not ansible_check_mode
