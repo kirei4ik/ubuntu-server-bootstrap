@@ -1,0 +1,37 @@
+name: Test rsyslog role
+
+on:
+  push:
+    paths:
+      - 'roles/logging/**'
+      - 'group_vars/all/vars.yml'
+      - 'playbook_bootstrap_prepare.yaml'
+      - 'tests/test_rsyslog.sh'
+      - '.github/workflows/test-rsyslog.yml'
+  pull_request:
+    paths:
+      - 'roles/logging/**'
+      - 'group_vars/all/vars.yml'
+      - 'playbook_bootstrap_prepare.yaml'
+      - 'tests/test_rsyslog.sh'
+      - '.github/workflows/test-rsyslog.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ansible-core rsyslog iproute2
+      - name: Test configuration, local delivery and idempotence
+        run: sudo env RSYSLOG_TEST_DISPOSABLE_VM=yes bash tests/test_rsyslog.sh

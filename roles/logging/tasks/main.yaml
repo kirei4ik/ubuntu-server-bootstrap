@@ -112,16 +112,9 @@
         mode: '0644'
       notify: Restart journald
 
-    - name: Перезапустить journald
-      systemd:
-        name: systemd-journald
-        state: restarted
-        daemon_reload: yes
-
-    - name: Очистить старые журналы
-      command: "journalctl --vacuum-size={{ logging.journald.system_max_use }}"
-      ignore_errors: yes
-      changed_when: true
+    # Рестарт только через handler при изменении конфига.
+    # Retention применяется journald и существующей плановой очисткой;
+    # настройка роли не должна выполнять принудительный vacuum.
 
     - name: Проверить размер журналов
       command: journalctl --disk-usage
@@ -144,24 +137,93 @@
         name: rsyslog
         state: present
 
-    - name: Настроить rsyslog.conf
-      template:
+    - name: Проверить согласованность локального журналирования
+      ansible.builtin.assert:
+        that:
+          - logging.journald.forward_to_syslog | default(true) | bool
+        fail_msg: "Для imuxsock требуется logging.journald.forward_to_syslog: true. Не используйте imjournal одновременно с пересылкой journald."
+
+    - name: Найти подключаемые конфигурации rsyslog
+      ansible.builtin.find:
+        paths: /etc/rsyslog.d
+        patterns: '*.conf'
+        file_type: any
+        recurse: false
+      register: rsyslog_include_files
+
+    - name: Прочитать подключаемые конфигурации rsyslog
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      loop: "{{ rsyslog_include_files.files | map(attribute='path') | sort | list }}"
+      register: rsyslog_include_contents
+      no_log: true
+
+    - name: Собрать активные строки подключаемых конфигураций
+      ansible.builtin.set_fact:
+        rsyslog_active_includes: >-
+          {{ rsyslog_include_contents.results | default([]) | map(attribute='content') | map('b64decode')
+             | join('\n') | regex_replace(rsyslog_comment_pattern, '') }}
+      vars:
+        rsyslog_comment_pattern: '(?m)^[ \t]*#.*$'
+      no_log: true
+
+    - name: Не допустить конфликтующих входов и настроек основной очереди
+      ansible.builtin.assert:
+        that:
+          - not (rsyslog_active_includes | regex_search(rsyslog_queue_pattern))
+          - not (rsyslog_active_includes | regex_search(rsyslog_journal_pattern))
+          - (logging.rsyslog.allow_network_input | default(false) | bool) or not (rsyslog_active_includes | regex_search(rsyslog_network_pattern))
+        fail_msg: "В /etc/rsyslog.d обнаружены настройки main queue, imjournal или сетевого входа. Устраните конфликт до повторного запуска; файлы не изменены. Осознанный сетевой приём из отдельных *.conf разрешается через logging.rsyslog.allow_network_input."
+      vars:
+        rsyslog_queue_pattern: '(?im)^[ \t]*(?:\$MainMsgQueue\w+|main_queue[ \t]*\()'
+        rsyslog_journal_pattern: '(?im)^[ \t]*[^#\r\n]*\bimjournal\b'
+        rsyslog_network_pattern: '(?im)^[ \t]*[^#\r\n]*\b(?:imudp|imtcp|imptcp|imrelp)\b'
+
+    - name: Определить существующие назначения записи
+      ansible.builtin.set_fact:
+        rsyslog_existing_targets: "{{ (rsyslog_active_includes | regex_findall(rsyslog_legacy_target_pattern)) + (rsyslog_active_includes | regex_findall(rsyslog_modern_target_pattern)) + ([':omusrmsg:*'] if (rsyslog_active_includes | regex_search(rsyslog_modern_wall_pattern)) else []) }}"
+      vars:
+        rsyslog_legacy_target_pattern: '(?m)^[ \t]*[^# \t\r\n]+[ \t]+-?(/var/log/[^ \t\r\n#]+|:omusrmsg:\*)(?=[ \t]*(?:#.*)?\r?$)'
+        rsyslog_modern_target_pattern: '(?i)\bfile[ \t]*=[ \t]*"(/var/log/[^"]+)"'
+        rsyslog_modern_wall_pattern: '(?is)\baction\s*\([^)]*\btype\s*=\s*"omusrmsg"[^)]*\busers\s*=\s*"\*"'
+
+    - name: Настроить rsyslog.conf с проверкой кандидата и всех include
+      ansible.builtin.template:
         src: rsyslog.conf.j2
         dest: /etc/rsyslog.conf
         owner: root
         group: root
         mode: '0644'
+        backup: true
+        validate: /usr/sbin/rsyslogd -N1 -f %s
       notify: Restart rsyslog
 
-    - name: Настроить rsyslog для journald
-      lineinfile:
-        path: /etc/rsyslog.conf
-        regexp: '^\$ModLoad imjournal'
-        line: "$ModLoad imjournal # provides access to the systemd journal"
-        state: present
-        create: no
-      when: logging.journald.forward_to_syslog | default(false)
-      notify: Restart rsyslog
+    - name: Проверить итоговую конфигурацию rsyslog даже без изменений
+      ansible.builtin.command: /usr/sbin/rsyslogd -N1
+      changed_when: false
+      when: not ansible_check_mode
+
+    # Отдельный drop-in позволяет исправлять только rsyslog (--tags rsyslog),
+    # не переписывая параметры хранения journald и не очищая журналы.
+    - name: Создать каталог настроек journald
+      ansible.builtin.file:
+        path: /etc/systemd/journald.conf.d
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Включить пересылку journald в локальный syslog-сокет
+      ansible.builtin.copy:
+        content: |
+          # Ansible managed - do not edit manually
+          [Journal]
+          ForwardToSyslog=yes
+        dest: /etc/systemd/journald.conf.d/90-bootstrap-rsyslog.conf
+        owner: root
+        group: root
+        mode: '0644'
+      notify: Restart journald
 
     - name: Включить и запустить rsyslog
       systemd:
@@ -169,7 +231,7 @@
         enabled: yes
         state: started
         daemon_reload: yes
-  when: logging.rsyslog.enabled
+  when: logging.rsyslog.enabled | bool
   tags:
     - rsyslog
     - logging

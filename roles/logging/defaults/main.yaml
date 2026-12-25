@@ -92,7 +92,7 @@ logging:
     storage: "persistent"
     
     # Пересылать в syslog
-    forward_to_syslog: false
+    forward_to_syslog: true
     
     # Пересылать в kmsg
     forward_to_kmsg: false
@@ -123,13 +123,13 @@ logging:
   rsyslog:
     enabled: true
     
-    # Настройки логирования
-    imjournal_statefile: "imjournal.state"
-    
     # Формат логов
     action_file_default_template: "RSYSLOG_TraditionalFileFormat"
     
     # Дополнительные настройки
+    # Сетевой приём разрешается только для явно настроенных отдельных *.conf.
+    allow_network_input: false
+    # Исходящая пересылка (не включает listener).
     enable_remote: false
     remote_server: ""
     remote_port: 514
