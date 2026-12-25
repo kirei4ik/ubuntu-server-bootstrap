@@ -473,7 +473,7 @@ logging:
     max_retention_sec: "1month"
     max_file_sec: "1day"
     storage: "persistent"
-    forward_to_syslog: false
+    forward_to_syslog: true
     forward_to_kmsg: false
     forward_to_console: false
     forward_to_wall: true
@@ -486,8 +486,10 @@ logging:
 
   rsyslog:
     enabled: true
-    imjournal_statefile: "imjournal.state"
     action_file_default_template: "RSYSLOG_TraditionalFileFormat"
+    # Сетевой приём разрешается только для явно настроенных отдельных *.conf.
+    allow_network_input: false
+    # Исходящая пересылка (не включает listener).
     enable_remote: false
     remote_server: ""
     remote_port: 514

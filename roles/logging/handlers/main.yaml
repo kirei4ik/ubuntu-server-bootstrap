@@ -1,7 +1,14 @@
 ---
 # Handlers для роли logging
 
-- name: Restart rsyslog
+- name: Validate rsyslog before restart
+  ansible.builtin.command: /usr/sbin/rsyslogd -N1
+  changed_when: false
+  when: not ansible_check_mode
+  listen: Restart rsyslog
+
+- name: Restart rsyslog service
+  listen: Restart rsyslog
   systemd:
     name: rsyslog
     state: restarted

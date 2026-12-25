@@ -112,16 +112,9 @@
         mode: '0644'
       notify: Restart journald
 
-    - name: Перезапустить journald
-      systemd:
-        name: systemd-journald
-        state: restarted
-        daemon_reload: yes
-
-    - name: Очистить старые журналы
-      command: "journalctl --vacuum-size={{ logging.journald.system_max_use }}"
-      ignore_errors: yes
-      changed_when: true
+    # Рестарт только через handler при изменении конфига.
+    # Retention применяется journald и существующей плановой очисткой;
+    # настройка роли не должна выполнять принудительный vacuum.
 
     - name: Проверить размер журналов
       command: journalctl --disk-usage
@@ -138,38 +131,7 @@
     - logging
 
 - name: ====== НАСТРОЙКА RSYSLOG ======
-  block:
-    - name: Установить rsyslog если не установлен
-      apt:
-        name: rsyslog
-        state: present
-
-    - name: Настроить rsyslog.conf
-      template:
-        src: rsyslog.conf.j2
-        dest: /etc/rsyslog.conf
-        owner: root
-        group: root
-        mode: '0644'
-      notify: Restart rsyslog
-
-    - name: Настроить rsyslog для journald
-      lineinfile:
-        path: /etc/rsyslog.conf
-        regexp: '^\$ModLoad imjournal'
-        line: "$ModLoad imjournal # provides access to the systemd journal"
-        state: present
-        create: no
-      when: logging.journald.forward_to_syslog | default(false)
-      notify: Restart rsyslog
-
-    - name: Включить и запустить rsyslog
-      systemd:
-        name: rsyslog
-        enabled: yes
-        state: started
-        daemon_reload: yes
-  when: logging.rsyslog.enabled
+  ansible.builtin.import_tasks: rsyslog.yaml
   tags:
     - rsyslog
     - logging
