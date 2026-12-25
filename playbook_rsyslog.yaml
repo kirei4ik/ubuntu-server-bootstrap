@@ -1,0 +1,18 @@
+---
+# Targeted upgrade: no other bootstrap roles, no journal vacuum or log cleanup.
+- name: Настройка только rsyslog
+  hosts: all
+  become: true
+  gather_facts: true
+  pre_tasks:
+    - name: Проверить Ubuntu 22.04+
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.distribution == 'Ubuntu'
+          - ansible_facts.distribution_major_version | int >= 22
+        fail_msg: "Требуется Ubuntu 22.04+."
+  tasks:
+    - name: Применить настройки rsyslog
+      ansible.builtin.import_role:
+        name: logging
+        tasks_from: rsyslog.yaml

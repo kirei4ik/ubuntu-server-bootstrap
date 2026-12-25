@@ -12,7 +12,7 @@ if [[ $EUID -ne 0 ]]; then
 fi
 
 export ANSIBLE_NOCOLOR=1
-play=(ansible-playbook -i localhost, -c local playbook_bootstrap_prepare.yaml --tags rsyslog)
+play=(ansible-playbook -i localhost, -c local playbook_rsyslog.yaml)
 default_conf=/etc/rsyslog.d/50-default.conf
 conf=/etc/rsyslog.conf
 work=$(mktemp -d)

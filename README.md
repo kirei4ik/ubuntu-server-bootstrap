@@ -147,15 +147,19 @@ logging.rsyslog.allow_network_input: true. По умолчанию роль от
 сторонних сетевых входов или imjournal требует отдельного решения.
 
 ```bash
-ansible-playbook -i maintenance-inventory.yml playbook_bootstrap_prepare.yaml \
-  --limit ИМЯ_СЕРВЕРА --tags rsyslog --check --diff
-ansible-playbook -i maintenance-inventory.yml playbook_bootstrap_prepare.yaml \
-  --limit ИМЯ_СЕРВЕРА --tags rsyslog
+ansible-playbook -i maintenance-inventory.yml playbook_rsyslog.yaml \
+  --limit ИМЯ_СЕРВЕРА --check --diff
+ansible-playbook -i maintenance-inventory.yml playbook_rsyslog.yaml \
+  --limit ИМЯ_СЕРВЕРА
 ```
 
 Проверка --check не заменяет реальную валидацию rsyslogd. Перед заменой
-основного файла Ansible проверяет кандидат с реальными include
-(rsyslogd -N1 -f), сохраняет резервную копию изменяемого файла и повторяет
+основного файла Ansible проверяет кандидат с реальными include через
+bootstrap-validate-rsyslog (rsyslogd -N1 -f). Валидатор создаёт временный
+файл внутри /etc/rsyslog.d с именем, не совпадающим с *.conf, и удаляет
+его после проверки: это необходимо при включённом AppArmor Ubuntu 24.04+.
+AppArmor не отключается и не перенастраивается. Ansible сохраняет резервную
+копию изменяемого файла и повторяет
 проверку итоговой конфигурации даже при отсутствии изменений.
 Handler повторно проверяет rsyslogd -N1 перед перезапуском. При невалидном
 кандидате существующий основной файл и работающий rsyslog не заменяются/не
@@ -165,8 +169,9 @@ journald; параметры хранения и журналы в целево�
 Учитывайте, что более поздние drop-in или параметры ядра могут переопределять
 ForwardToSyslog. Не включайте imjournal параллельно с imuxsock.
 
-После обычного запуска выполните проверки, затем повторите playbook с
---tags rsyslog: ожидается changed=0 при неизменных входных данных.
+После обычного запуска выполните проверки, затем повторите playbook_rsyslog.yaml:
+ожидается changed=0 при неизменных входных данных. При полном bootstrap
+тот же набор задач импортируется ролью logging.
 
 ```bash
 sudo rsyslogd -N1
@@ -241,6 +246,7 @@ ansible-playbook -i maintenance-inventory.yml playbook_backup.yaml --ask-vault-p
 bootstrap.sh                       # основной пользовательский сценарий
 playbook_bootstrap_prepare.yaml    # пользователи, пакеты, system и подготовка
 playbook_bootstrap_harden.yaml     # SSH hardening, UFW и security-сервисы
+playbook_rsyslog.yaml              # отдельное обновление rsyslog
 playbook_monitoring.yaml           # опционально
 playbook_backup.yaml               # опционально
 playbook_audit.yaml                # read-only аудит и отчёты

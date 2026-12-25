@@ -6,6 +6,7 @@ on:
       - 'roles/logging/**'
       - 'group_vars/all/vars.yml'
       - 'playbook_bootstrap_prepare.yaml'
+      - 'playbook_rsyslog.yaml'
       - 'tests/test_rsyslog.sh'
       - '.github/workflows/test-rsyslog.yml'
   pull_request:
@@ -13,6 +14,7 @@ on:
       - 'roles/logging/**'
       - 'group_vars/all/vars.yml'
       - 'playbook_bootstrap_prepare.yaml'
+      - 'playbook_rsyslog.yaml'
       - 'tests/test_rsyslog.sh'
       - '.github/workflows/test-rsyslog.yml'
   workflow_dispatch:
